@@ -1,120 +1,152 @@
-# Changelog
+# DSH Voice 功能与变更记录
 
-本文件记录 DSH Voice 每个提交带来的用户可见变化、架构调整、测试和已知边界。
+这份文档先说明当前项目能做什么，再记录每个提交实际改了什么。最新功能以本文件
+顶部为准，具体提交以 Git 历史为准。
 
-格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。项目使用
-Git 提交历史作为最终事实来源，版本号在正式发布时补充。
+## 当前支持的功能
 
-## 维护规则
+### 1. 语音输入、断句和打断
 
-每次提交都必须同步更新本文件：
-
-1. 日常改动先写入 `[Unreleased]`。
-2. 新增功能放 `Added`，行为或配置变化放 `Changed`，修复放 `Fixed`，
-   删除或废弃放 `Removed` / `Deprecated`，安全问题放 `Security`。
-3. 提交前运行测试和敏感信息扫描，并把关键验证结果写进对应提交说明。
-4. 推送后提交哈希可通过 `git log --oneline` 查询。
-5. 正式版本发布时，把 `[Unreleased]` 内容移动到带日期和版本号的章节。
-
-提交说明模板：
-
-```text
-feat: 一句话说明功能
-
-CHANGELOG:
-- Added: ...
-- Changed: ...
-- Fixed: ...
-Tests:
-- ...
-```
-
-## [Unreleased]
-
-### Added
-
-- 建立 `CHANGELOG.md`，记录每次提交的功能、行为、测试和已知边界。
-
-## [0.2.0] - 2026-12-02
-
-提交：`f665881 feat: add Doubao Seed TTS 2.0 provider`
-
-### Added
-
-- 新增豆包 Seed TTS 2.0 Provider，支持 HTTP 单向流式 NDJSON、base64 PCM
-  解码和 24 kHz 音频输出。
-- 支持豆包官方音色 ID、`speech_rate` 和自然语言语气提示。
-- 新增 `DOUBAO_TTS_ENABLED`、`DOUBAO_API_KEY`、`DOUBAO_RESOURCE_ID`、
-  `DOUBAO_VOICE`、`DOUBAO_SPEECH_RATE`、`DOUBAO_EMOTION` 配置。
-- 增加豆包 TTS 单元测试、真实播放验证脚本和 MOSS 风格候选音色试听脚本。
-- 增加 `docs/doubao-tts.md`，整理官方控制台、API 和音色列表入口。
-
-### Changed
-
-- TTS Provider 可在 DeepSeek 与豆包 Seed TTS 2.0 之间切换。
-- `DOUBAO_TTS_ENABLED=true` 且 `DOUBAO_API_KEY` 为空时，自动回退
-  DeepSeek TTS，不阻断现有语音链路。
-- `DOUBAO_EMOTION=auto` 时不发送固定语气提示，由豆包根据回复文本自动判断情绪。
-- 选择豆包 TTS 时，Agent 推理仍使用 DeepSeek，只有语音合成切换到豆包。
-
-### Fixed
-
-- 修复多行 Agent 回复在实时转写窗口只显示第一行的问题，新增完整
+- Windows 蓝牙耳机（Hands-Free/HFP）输入和播放，支持边说边听。
+- Pipecat Smart Turn v3.2 语义断句，固定静音时间作为兜底。
+- 个人停顿画像：记录“我还没说完”等纠正样本，用于改善后续断句。
+- 播放回复时可以开口打断，新输入会停止当前播放并进入下一轮对话。
+- DeepSeek ASR 将整段语音转成文字；转写后会清理“嗯、那个、就是”等口头填充、
+  重复词和明显的语音识别口误，尽量提取用户真正想表达的意图。
+- 终端同时保留原始转写和整理后的用户输入；完整对话还会写入
   `conversation.log`。
-- 修复打断监听线程跨线程使用 Speech Profile SQLite 的异常。
-- 修复语音识别后语义整理错误截短完整句的问题，增加残句和前缀截断保护。
-- 修复录音最长时长从等待阶段开始计算的问题；现在只在检测到开口后计时。
-- 修复 Windows 同时存在立体声和 Hands-Free 端点时输出无声的问题。
+- 回复较长时按段合成和播放，避免一次请求过长。
 
-### Tests
+### 2. 对话 Agent
 
-- Python 单元测试、豆包 Provider 测试、Ruff 和 PowerShell 语法检查通过。
-- 使用真实豆包 API Key 播放 24 kHz PCM，验证返回
-  `DOUBAO_TTS_PLAYBACK_COMPLETED=True`。
+- 基于 DeepSeek Harness（DSH）的真实持久 Session，不是每次请求重新创建角色。
+- 支持 Session 恢复、上下文压缩和 DSH 工具调用；联网能力取决于 DSH Profile
+  中启用的工具。
+- 语音服务启动时同时启动 Agent Brain、Presence 和 Memory Sync，插件可以持续
+  收集上下文，不必等用户显式说“记住”。
+- 本地默认使用一个配置用户身份；SessionStore 已按 `user_id` 保存会话映射，
+  为后续 ESP32 多设备接入保留接口。
+- DSH 源码保持独立，语音、记忆和业务能力通过外部 Bundle/Plugin 扩展。
 
-### Known limitations
+### 3. 长期记忆
 
-- `seed-tts-2.0` 普通单向 TTS 没有独立 `pitch_rate` 参数。
-- 自定义 MOSS 风格音色需要火山引擎“音色设计”或“声音复刻”资源，并返回
-  `S_xxx` speaker_id。
-- 当前实际运行音色由 `.env` 决定，不进入 Git。
+- 三层记忆：
+  1. 当前 DSH Session 上下文；
+  2. `memory/YYYY-MM-DD.md` 天级重要事件和偏好；
+  3. `MEMORY.md` 每次模型请求都注入的核心长期记忆。
+- SQLite FTS5 关键词检索加中文本地向量检索，使用加权排名融合。
+- 支持主动保存和检索重要事实、偏好、承诺和长期背景。
+- `UNFINISHED.md` 保存下一步可执行的未完成事项。
+- Deep Dream 按日期整理和蒸馏记忆，支持漏跑日期补跑。
+- 记忆、知识页、技能和未完成事项都有完整备份，可用 `backup_id` 撤销。
 
-## [0.1.0] - 2026-12-02
+### 4. 知识库
 
-提交：`f3d4e79 feat: build DSH voice agent with memory and self-evolution`
+- Markdown 知识页、`knowledge/index.md`、`knowledge/log.md` 和链接图。
+- Agent 可以搜索、读取、写入知识页，并生成知识图谱节点和边。
+- 知识库与长期记忆使用同一套本地混合索引。
 
-### Added
+### 5. 自主复盘和受控自进化
 
-- 建立基于 DeepSeek Harness 的持久语音 Agent 网关。
-- 支持 Windows 蓝牙耳机输入输出、16 kHz PCM、VAD、预录缓冲、全双工 TTS
-  打断和语义意图提取。
-- 接入 Pipecat Smart Turn v3.2 和本地 ONNX 句尾模型，增加个人停顿画像。
-- 增加 DeepSeek ASR/TTS 和 Anthropic-compatible Messages API 客户端。
-- 增加 `dsh-agent-brain` 插件：上下文、天级记忆、核心 `MEMORY.md` 三层记忆，
-  FTS5 关键词与中文向量混合检索。
-- 增加 Markdown 知识库、知识索引、链接图、Deep Dream 和受保护自进化。
-- 增加自进化完整备份、`backup_id` 和文件级撤销。
-- 增加 `dsh-presence` 插件，将手机家庭网络变化作为个人上下文，而非考勤。
-- 增加 `dsh-memory-sync` 插件，空闲后同步知识图谱和 Agent Brain Markdown。
-- 云端支持幂等操作、tombstone、命名空间隔离和 Markdown 三方行级合并。
-- 增加 FastAPI 云端、SQLite 本地模式、PostgreSQL 生产配置和 Docker 文件。
-- 增加真实 DSH Session、插件 Bundle、云端 HTTP 和多设备同步测试。
+- Agent 在真实对话轮次结束、全部 Agent 空闲后触发复盘。
+- 复盘内容包含核心记忆、天级记忆、未完成事项、Presence 证据和近期对话。
+- 模型只能返回受限 JSON，可沉淀：
+  - 用户偏好和沟通方式；
+  - 承诺与待办；
+  - 知识页；
+  - 个人技能；
+  - 需要长期保留的事实。
+- 应用变更前自动备份，写入失败会恢复；`self_evolution_undo` 可以撤销一轮进化。
+- 这里的“自主进化”是受控地更新记忆、知识、未完成事项和技能，不是自动改写
+  DSH 核心代码，也不是未经约束地修改程序本身。
 
-### Changed
+### 6. 个人上下文：家庭 Wi-Fi
 
-- DSH 源码保持独立，语音能力通过外部 Bundle/Plugin 扩展。
-- Agent 启动提前到语音网关启动阶段，使 Presence、记忆同步和自进化持续运行。
-- Windows 音频固定优先使用 Hands-Free HFP 端点。
+- `dsh-presence` 外部插件通过手机的家庭局域网身份记录 `arrived_home` 和
+  `left_home` 转换。
+- 默认使用 Windows 邻居表探测；手机使用随机 MAC 时可以配置 `ipAddress`，
+  也可以使用路由器/DHCP 的 `command` Provider。
+- 首次启动只建立基线，不会凭空生成离家记录；短暂掉线不会立即产生事件。
+- 记录会作为理解生活节奏的个人上下文交给 Agent，可用于回忆和复盘。
+- 它不是考勤、工时、绩效或工作证明，也不会把“离家”直接解释成“去上班”。
 
-### Security
+### 7. 多设备记忆同步
 
-- `.env`、`config.toml`、数据库、日志、录音、虚拟环境、模型和
-  `node_modules` 不进入 Git。
-- 提交前执行 API Key、Token、私钥和运行数据扫描。
+- `dsh-memory-sync` 等所有 Agent 空闲超过 5 分钟后检查是否需要同步。
+- 同步两类数据：
+  - `memory.jsonl` 官方 Memory MCP 知识图谱；
+  - Agent Brain 的 `MEMORY.md`、天级记忆、知识库和技能 Markdown。
+- 图谱使用语义 diff、幂等操作和 tombstone，避免重复实体和误删。
+- Markdown 使用基线感知的三方行级合并：
+  - 两边修改不同段落时自动合并；
+  - 两边修改同一段落时保留双方内容并写入冲突标记；
+  - 删除也基于基线，旧设备不能误删新版本。
+- 本地写入前检查文件是否在请求期间再次变化，避免覆盖正在进行的自进化。
+- 云端支持 namespace、device token、SQLite 开发模式和 PostgreSQL 生产配置。
 
-### Known limitations
+### 8. 本地运行和验证
 
-- ESP32/HTTP 多设备接入层尚未替代当前 Windows 蓝牙设备层。
-- 本地默认单用户身份路由；云端 namespace 已隔离多用户记忆。
-- 生产 PostgreSQL、Docker 和真实云服务器仍需单独部署验证。
-- 当前 ASR 使用整段 WAV，不是流式增量识别。
+- 提供 Agent Brain、Presence、Memory Sync 三个外部 DSH Bundle/Plugin。
+- 提供 FastAPI 记忆云服务、Docker 配置和 SQLite/PostgreSQL 数据库配置。
+- 提供安装、Doctor、自检、Pipecat 模型预加载、真实 DSH 链路、真实豆包 TTS
+  播放和多设备同步验证脚本。
+- `.env`、`config.toml`、数据库、日志、录音、虚拟环境和模型文件均已排除在 Git
+  提交之外。
+
+## 当前限制
+
+- ESP32 设备接入层尚未实现；当前真实设备边界是 Windows 蓝牙耳机。
+- 本地语音身份默认单用户；多用户 namespace 已在云端和 SessionStore 预留，
+  但还需要 ESP32 接入层完成设备认证和用户路由。
+- DeepSeek ASR 当前是整段 WAV 转写，不是流式增量转写。
+- 豆包 `seed-tts-2.0` 普通单向接口没有独立 `pitch_rate`；音调主要由音色、
+  文本和自然语言语气提示决定。
+- 自定义豆包音色需要先在火山引擎控制台开通音色设计或声音复刻，并取得
+  `S_xxx` speaker ID；项目本身不能绕过控制台授权。
+- PostgreSQL、Docker 和真实云服务器部署仍需在目标环境完成实际验证。
+- 记忆和知识同步已经支持冲突合并，但多设备身份认证、配额、监控和长期运维
+  仍需要结合云端部署补齐。
+
+## 提交记录
+
+下面只写每个提交对用户和系统实际产生了什么变化。
+
+### 2026-12-02 - `617250d`
+
+`docs: add project changelog`
+
+- 新增项目变更日志。
+- README 增加变更日志入口。
+
+### 2026-12-02 - `f665881`
+
+`feat: add Doubao Seed TTS 2.0 provider`
+
+- 接入豆包 Seed TTS 2.0，并保留 DeepSeek TTS 作为回退。
+- 支持豆包官方音色、语速和自然语言语气。
+- 支持 `S_xxx` 自定义音色以及 `seed-icl-2.0` 资源。
+- 增加真实播放验证和候选音色试听脚本。
+- 修复多行回复截断、打断线程 SQLite 异常、录音计时和 Hands-Free 输出问题。
+- 增加残句和前缀截断保护。
+
+### 2026-12-02 - `f3d4e79`
+
+`feat: build DSH voice agent with memory and self-evolution`
+
+- 完成首版可运行 DSH 语音 Agent。
+- 接入 DeepSeek ASR/TTS、持久 DSH Session 和 Pipecat Smart Turn。
+- 完成三层记忆、知识库、Deep Dream、自进化和备份撤销。
+- 完成 Presence 家庭网络上下文和多设备记忆同步。
+- 完成真实 DSH、插件、音频和云端同步测试。
+
+## 后续记录方式
+
+每次提交直接在本节顶部写清楚：
+
+- 用户现在多了什么能力；
+- 行为或配置发生了什么变化；
+- 修复了哪个实际问题；
+- 做了哪些真实验证；
+- 还有哪些限制没有解决。
+
+不再用 `Added / Changed / Fixed` 作为主要阅读结构。
