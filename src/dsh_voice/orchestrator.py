@@ -12,6 +12,7 @@ from typing import Protocol, Self
 from .audio import AudioPlayer, AudioRecorder, Recording
 from .config import AppConfig
 from .deepseek import DeepSeekSpeechClient
+from .doubao_tts import DoubaoSpeechClient
 from .dsh_bridge import DshAgentBridge
 from .errors import AudioDeviceError, NoSpeechError, NoTranscriptError
 from .transcript import TranscriptRefiner
@@ -82,12 +83,20 @@ class VoiceAssistant:
                     )
             except Exception as exc:  # noqa: BLE001 - audio startup must still proceed
                 logger.warning("Could not start Pipecat service: %s", exc)
-        uses_real_speech = recognizer is None and tts is None
-        if recognizer is None or tts is None:
-            speech = DeepSeekSpeechClient(config.deepseek)
-            self._closeables.append(speech)
-            recognizer = recognizer or speech
-            tts = tts or speech
+        uses_real_speech = recognizer is None
+        deepseek_speech: DeepSeekSpeechClient | None = None
+        if recognizer is None:
+            deepseek_speech = DeepSeekSpeechClient(config.deepseek)
+            self._closeables.append(deepseek_speech)
+            recognizer = deepseek_speech
+        if tts is None and config.doubao_tts.usable:
+            tts = DoubaoSpeechClient(config.doubao_tts)
+            self._closeables.append(tts)
+        if tts is None:
+            if deepseek_speech is None:
+                deepseek_speech = DeepSeekSpeechClient(config.deepseek)
+                self._closeables.append(deepseek_speech)
+            tts = deepseek_speech
         self.recognizer = recognizer
         self.tts = tts
         if transcript_processor is None:

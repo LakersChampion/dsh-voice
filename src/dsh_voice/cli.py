@@ -182,6 +182,15 @@ def _doctor(config: AppConfig, *, audio: bool) -> int:
     else:
         print("DeepSeek key: MISSING (set DEEPSEEK_API_KEY)")
         failures += 1
+    if config.doubao_tts.usable:
+        print(
+            "TTS provider: Doubao Seed TTS 2.0 "
+            f"({config.doubao_tts.resource_id}, {config.doubao_tts.voice})"
+        )
+    elif config.doubao_tts.enabled:
+        print("TTS provider: DeepSeek fallback (DOUBAO_API_KEY is empty)")
+    else:
+        print("TTS provider: DeepSeek")
     if config.dsh.bin and config.dsh.bin.is_file():
         print(f"DSH launcher: {config.dsh.bin}")
     else:

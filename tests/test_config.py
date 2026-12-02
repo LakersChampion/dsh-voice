@@ -140,3 +140,29 @@ device_id = "device"
         config.memory_cloud.state_database_path
         == (tmp_path / "state" / "sync.sqlite").resolve()
     )
+
+
+def test_doubao_tts_environment(monkeypatch, tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[dsh]
+home = "dsh"
+
+[identity]
+user_id = "user"
+device_id = "device"
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DOUBAO_TTS_ENABLED", "true")
+    monkeypatch.setenv("DOUBAO_API_KEY", "speech-key")
+    monkeypatch.setenv("DOUBAO_VOICE", "zh_female_xiaohe_uranus_bigtts")
+    monkeypatch.setenv("DOUBAO_SPEECH_RATE", "10")
+
+    config = load_config(config_path)
+
+    assert config.doubao_tts.usable is True
+    assert config.doubao_tts.api_key == "speech-key"
+    assert config.doubao_tts.voice == "zh_female_xiaohe_uranus_bigtts"
+    assert config.doubao_tts.speech_rate == 10

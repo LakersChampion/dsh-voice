@@ -38,6 +38,35 @@ class DeepSeekConfig(BaseModel):
         return value
 
 
+class DoubaoSpeechConfig(BaseModel):
+    """Volcengine Doubao Seed TTS 2.0 settings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    api_key: str | None = None
+    base_url: str = "https://openspeech.bytedance.com"
+    resource_id: str = "seed-tts-2.0"
+    voice: str = "zh_female_vv_uranus_bigtts"
+    emotion: str = "auto"
+    speech_rate: int = Field(default=0, ge=-50, le=100)
+    sample_rate: Literal[24000] = 24000
+    user_id: str = "dsh-voice"
+    request_timeout_seconds: float = Field(default=60, ge=5, le=300)
+
+    @field_validator("base_url")
+    @classmethod
+    def _strip_base_url(cls, value: str) -> str:
+        normalized = value.strip().rstrip("/")
+        if not normalized:
+            raise ValueError("Doubao base_url must not be empty")
+        return normalized
+
+    @property
+    def usable(self) -> bool:
+        return self.enabled and bool(self.api_key)
+
+
 class DshConfig(BaseModel):
     """DeepSeek Harness launch and routing settings."""
 
@@ -215,6 +244,7 @@ class AppConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     deepseek: DeepSeekConfig = Field(default_factory=DeepSeekConfig)
+    doubao_tts: DoubaoSpeechConfig = Field(default_factory=DoubaoSpeechConfig)
     dsh: DshConfig
     identity: IdentityConfig = Field(default_factory=IdentityConfig)
     presence: PresenceConfig = Field(default_factory=PresenceConfig)
@@ -407,6 +437,51 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             "DEEPSEEK_MODEL",
             dotenv,
             default=deepseek_raw.get("model"),
+        ),
+    )
+
+    doubao_raw = raw.setdefault("doubao_tts", {})
+    enabled = _env_value(
+        "DOUBAO_TTS_ENABLED",
+        dotenv,
+        default=doubao_raw.get("enabled"),
+    )
+    if enabled is not None:
+        doubao_raw["enabled"] = str(enabled).strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+    for key, environment in (
+        ("api_key", "DOUBAO_API_KEY"),
+        ("base_url", "DOUBAO_TTS_BASE_URL"),
+        ("resource_id", "DOUBAO_RESOURCE_ID"),
+        ("voice", "DOUBAO_VOICE"),
+        ("emotion", "DOUBAO_EMOTION"),
+        ("user_id", "DOUBAO_USER_ID"),
+    ):
+        _set_if_present(
+            doubao_raw,
+            key,
+            _env_value(environment, dotenv, default=doubao_raw.get(key)),
+        )
+    _set_if_present(
+        doubao_raw,
+        "speech_rate",
+        _env_value(
+            "DOUBAO_SPEECH_RATE",
+            dotenv,
+            default=doubao_raw.get("speech_rate"),
+        ),
+    )
+    _set_if_present(
+        doubao_raw,
+        "request_timeout_seconds",
+        _env_value(
+            "DOUBAO_REQUEST_TIMEOUT_SECONDS",
+            dotenv,
+            default=doubao_raw.get("request_timeout_seconds"),
         ),
     )
 
@@ -748,6 +823,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         "memory_file": memory_file,
     }
     raw["storage"] = {**storage_raw, "data_dir": data_dir}
+    raw["doubao_tts"] = doubao_raw
     raw["turn_detection"] = turn_raw
     raw["agent_brain"] = brain_raw
 

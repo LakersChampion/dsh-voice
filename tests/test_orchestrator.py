@@ -4,6 +4,8 @@ import numpy as np
 
 from dsh_voice.audio import Recording
 from dsh_voice.config import load_config
+from dsh_voice.deepseek import DeepSeekSpeechClient
+from dsh_voice.doubao_tts import DoubaoSpeechClient
 from dsh_voice.orchestrator import VoiceAssistant
 
 
@@ -234,3 +236,67 @@ data_dir = "{(tmp_path / "data").as_posix()}"
     )
     assert "第一段回答。" in conversation
     assert "第二段回答还包含更多细节。" in conversation
+
+
+def test_doubao_tts_is_selected_only_when_usable(tmp_path) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        f"""
+[deepseek]
+api_key = "deepseek-key"
+
+[doubao_tts]
+enabled = true
+api_key = "doubao-key"
+
+[dsh]
+home = "{(tmp_path / "dsh").as_posix()}"
+bin = "{(tmp_path / "dsh.cmd").as_posix()}"
+
+[storage]
+data_dir = "{(tmp_path / "data").as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    assistant = VoiceAssistant(
+        load_config(config_path),
+        recorder=FakeRecorder(),
+        recognizer=FakeRecognizer(),
+        agent=FakeAgent(),
+        speaker=FakeSpeaker(),
+    )
+    try:
+        assert isinstance(assistant.tts, DoubaoSpeechClient)
+    finally:
+        assistant.close()
+
+    fallback_path = tmp_path / "fallback.toml"
+    fallback_path.write_text(
+        f"""
+[deepseek]
+api_key = "deepseek-key"
+
+[doubao_tts]
+enabled = true
+api_key = ""
+
+[dsh]
+home = "{(tmp_path / "fallback-dsh").as_posix()}"
+bin = "{(tmp_path / "dsh.cmd").as_posix()}"
+
+[storage]
+data_dir = "{(tmp_path / "fallback-data").as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    fallback = VoiceAssistant(
+        load_config(fallback_path),
+        recorder=FakeRecorder(),
+        recognizer=FakeRecognizer(),
+        agent=FakeAgent(),
+        speaker=FakeSpeaker(),
+    )
+    try:
+        assert isinstance(fallback.tts, DeepSeekSpeechClient)
+    finally:
+        fallback.close()

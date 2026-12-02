@@ -21,6 +21,10 @@ class DeepSeekApiError(DshVoiceError):
     """DeepSeek ASR or TTS rejected a request."""
 
 
+class DoubaoApiError(DshVoiceError):
+    """Volcengine Doubao TTS rejected a request."""
+
+
 class NoTranscriptError(DeepSeekApiError):
     """ASR completed successfully but found no usable speech."""
 

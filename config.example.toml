@@ -5,6 +5,16 @@ model = "deepseek-flash"
 request_timeout_seconds = 120
 tts_voice = "stella"
 
+[doubao_tts]
+enabled = false
+api_key = ""
+base_url = "https://openspeech.bytedance.com"
+resource_id = "seed-tts-2.0"
+voice = "zh_female_vv_uranus_bigtts"
+emotion = "auto"
+speech_rate = 0
+request_timeout_seconds = 60
+
 [dsh]
 home = "data/dsh-home"
 bin = ""

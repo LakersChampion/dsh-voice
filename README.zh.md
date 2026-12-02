@@ -27,6 +27,7 @@
 - DeepSeek ASR 后执行语义提取，删除“嗯、呃、口误、重复思考声”，保留粤语、
   否定、数字、日期和不确定语气。
 - DeepSeek TTS 流式播放，支持 `stella` 和 `tide`。
+- 可选豆包 `seed-tts-2.0`：官方 2.0 音色、语速和自然语言语气控制。
 
 ### Agent Brain
 
@@ -106,6 +107,8 @@ DEEPSEEK_CHAT_BASE_URL=https://api.deepseek.com/anthropic
 DEEPSEEK_MODEL=deepseek-flash
 DSH_AGENT_BRAIN_DIR=data/agent-brain
 ```
+
+豆包 TTS 配置和官方文档见 [豆包 TTS 配置](docs/doubao-tts.md)。
 
 手机使用随机 Wi-Fi MAC 时，不关闭隐私功能，填写相对稳定的局域网 IP：
 
