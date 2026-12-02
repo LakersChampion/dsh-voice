@@ -1,0 +1,15 @@
+- insert:
+    - id: dsh-memory-sync
+      name: '@dsh-voice/dsh-memory-sync'
+      disabled: !!js "!process.env.DSH_MEMORY_CLOUD_URL || !process.env.DSH_MEMORY_CLOUD_TOKEN || !process.env.DSH_MEMORY_FILE_PATH"
+      config:
+        memoryFile: !!js process.env.DSH_MEMORY_FILE_PATH
+        cloudUrl: !!js process.env.DSH_MEMORY_CLOUD_URL
+        namespace: !!js process.env.DSH_MEMORY_CLOUD_NAMESPACE
+        deviceId: !!js process.env.DSH_MEMORY_SYNC_DEVICE_ID
+        stateDatabasePath: !!js process.env.DSH_MEMORY_SYNC_STATE_DB
+        idleMinutes: !!js "Number(process.env.DSH_MEMORY_SYNC_IDLE_MINUTES ?? 5)"
+        pollSeconds: !!js "Number(process.env.DSH_MEMORY_SYNC_POLL_SECONDS ?? 30)"
+        requestTimeoutSeconds: !!js "Number(process.env.DSH_MEMORY_SYNC_TIMEOUT_SECONDS ?? 20)"
+        minObservationChars: !!js "Number(process.env.DSH_MEMORY_SYNC_MIN_OBSERVATION_CHARS ?? 4)"
+        agentBrainDir: !!js process.env.DSH_AGENT_BRAIN_DIR

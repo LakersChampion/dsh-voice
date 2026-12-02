@@ -1,0 +1,14 @@
+- insert:
+    - id: dsh-presence
+      name: '@dsh-voice/dsh-presence'
+      disabled: !!js "!process.env.DSH_PHONE_MAC && !process.env.DSH_PHONE_IP"
+      config:
+        macAddress: !!js process.env.DSH_PHONE_MAC
+        ipAddress: !!js process.env.DSH_PHONE_IP
+        databasePath: !!js process.env.DSH_PRESENCE_DB
+        provider: !!js "process.env.DSH_PRESENCE_PROVIDER ?? 'windows-neighbor'"
+        command: !!js "JSON.parse(process.env.DSH_PRESENCE_COMMAND ?? '[]')"
+        pollIntervalSeconds: !!js "Number(process.env.DSH_PRESENCE_POLL_SECONDS ?? 15)"
+        absenceGraceSeconds: !!js "Number(process.env.DSH_PRESENCE_GRACE_SECONDS ?? 180)"
+        staleCountsAsPresent: !!js "process.env.DSH_PRESENCE_STALE_AS_PRESENT === '1'"
+        timeZone: !!js "process.env.DSH_PRESENCE_TIME_ZONE ?? 'Asia/Shanghai'"

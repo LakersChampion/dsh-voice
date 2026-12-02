@@ -1,0 +1,286 @@
+"""Voice input to DSH to speech output orchestration."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Protocol, Self
+
+from .audio import AudioPlayer, AudioRecorder, Recording
+from .config import AppConfig
+from .deepseek import DeepSeekSpeechClient
+from .dsh_bridge import DshAgentBridge
+from .errors import AudioDeviceError, NoSpeechError, NoTranscriptError
+from .transcript import TranscriptRefiner
+from .turn_detection import PipecatTurnDetector
+
+logger = logging.getLogger(__name__)
+
+
+class Recognizer(Protocol):
+    def transcribe(self, wav_bytes: bytes) -> str: ...
+
+
+class Agent(Protocol):
+    def ask(self, text: str) -> str: ...
+
+
+class Speaker(Protocol):
+    def play_pcm_stream(self, chunks: object, *, source_rate: int = 24_000) -> None: ...
+
+
+class Transcriber(Protocol):
+    def tts_segments(self, text: str) -> object: ...
+
+
+class TranscriptProcessor(Protocol):
+    def process(self, raw_text: str) -> str: ...
+
+
+class PassthroughTranscriptProcessor:
+    def process(self, raw_text: str) -> str:
+        return raw_text.strip()
+
+
+class VoiceAssistant:
+    """One serialized voice conversation loop with the real DSH agent."""
+
+    def __init__(
+        self,
+        config: AppConfig,
+        *,
+        recorder: AudioRecorder | None = None,
+        recognizer: Recognizer | None = None,
+        agent: Agent | None = None,
+        speaker: Speaker | None = None,
+        tts: Transcriber | None = None,
+        transcript_processor: TranscriptProcessor | None = None,
+        turn_detector: PipecatTurnDetector | None = None,
+    ):
+        self.config = config
+        self._closeables: list[object] = []
+        if recorder is None:
+            if turn_detector is None and config.turn_detection.enabled:
+                turn_detector = PipecatTurnDetector(config.turn_detection)
+                self._closeables.append(turn_detector)
+            recorder = AudioRecorder(
+                config.audio,
+                turn_detector=turn_detector,
+            )
+        self.turn_detector = turn_detector or getattr(recorder, "turn_detector", None)
+        self.recorder = recorder
+        self.speaker = speaker or AudioPlayer(config.audio)
+        ensure_turn_service = getattr(self.turn_detector, "ensure_service", None)
+        if callable(ensure_turn_service):
+            try:
+                if not ensure_turn_service():
+                    logger.warning(
+                        "Pipecat service is unavailable; endpointing will use fallback"
+                    )
+            except Exception as exc:  # noqa: BLE001 - audio startup must still proceed
+                logger.warning("Could not start Pipecat service: %s", exc)
+        uses_real_speech = recognizer is None and tts is None
+        if recognizer is None or tts is None:
+            speech = DeepSeekSpeechClient(config.deepseek)
+            self._closeables.append(speech)
+            recognizer = recognizer or speech
+            tts = tts or speech
+        self.recognizer = recognizer
+        self.tts = tts
+        if transcript_processor is None:
+            if uses_real_speech:
+                transcript_processor = TranscriptRefiner(
+                    config.deepseek,
+                    config.transcript,
+                )
+                self._closeables.append(transcript_processor)
+            else:
+                transcript_processor = PassthroughTranscriptProcessor()
+        self.transcript_processor = transcript_processor
+        self.agent = agent or DshAgentBridge(config)
+        self._closeables.append(self.agent)
+        start_agent = getattr(self.agent, "start", None)
+        if callable(start_agent):
+            start_agent()
+        self._pending_recording: Recording | None = None
+        self._conversation_lock = threading.Lock()
+        self._conversation_log = (
+            config.storage.data_dir / "logs" / "conversation.log"
+        )
+        self._conversation_log.parent.mkdir(parents=True, exist_ok=True)
+        self._conversation_log.touch(exist_ok=True)
+
+    def close(self) -> None:
+        stop_playback = getattr(self.speaker, "stop_playback", None)
+        if callable(stop_playback):
+            stop_playback()
+        first_error: Exception | None = None
+        for item in reversed(self._closeables):
+            close = getattr(item, "close", None)
+            if not callable(close):
+                continue
+            try:
+                close()
+            except Exception as exc:  # noqa: BLE001 - close every owner before reporting
+                logger.warning("Cleanup failed: %s", exc)
+                first_error = first_error or exc
+        if first_error is not None:
+            raise first_error
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc_info: object) -> None:
+        self.close()
+
+    def handle_recording(self, recording: Recording) -> tuple[str, str]:
+        """Transcribe, answer through DSH, and speak the response."""
+
+        started = time.monotonic()
+        logger.info(
+            "Recording ready: %.2fs at %d Hz, endpoint_probability=%s, "
+            "endpoint_silence_ms=%s",
+            recording.duration_seconds,
+            recording.sample_rate,
+            recording.endpoint_probability,
+            recording.endpoint_silence_ms,
+        )
+        wav = recording.as_wav(16_000)
+        if self.config.storage.keep_recordings:
+            target = (
+                self.config.recordings_path / f"utterance-{int(time.time() * 1000)}.wav"
+            )
+            target.write_bytes(wav)
+            logger.info("Saved diagnostic recording to %s", target)
+        raw_transcript = self.recognizer.transcribe(wav)
+        transcript = self.transcript_processor.process(raw_transcript)
+        if not transcript:
+            raise NoTranscriptError("No meaningful speech remained after cleanup.")
+        if self.turn_detector is not None:
+            if self.turn_detector.observe_next_transcript(transcript):
+                logger.info("Speech profile learned from a corrected endpoint")
+            if recording.endpoint_probability is not None:
+                self.turn_detector.record_endpoint(
+                    prediction=_prediction_from_recording(recording),
+                    silence_ms=recording.endpoint_silence_ms or 0,
+                )
+        asr_seconds = time.monotonic() - started
+        if transcript != raw_transcript:
+            logger.info("ASR raw transcript: %s", raw_transcript)
+        logger.info("User transcript: %s", transcript)
+        self._append_conversation("You", transcript)
+        print(f"You: {transcript}", flush=True)
+        logger.info("ASR completed in %.2fs", asr_seconds)
+
+        dsh_started = time.monotonic()
+        response = self.agent.ask(transcript)
+        dsh_seconds = time.monotonic() - dsh_started
+        logger.info("Assistant response: %s", response)
+        self._append_conversation("Assistant", response)
+        print(f"DSH: {response}", flush=True)
+        logger.info("DSH completed in %.2fs", dsh_seconds)
+
+        interrupted = self._speak(response)
+        if interrupted is not None:
+            self._pending_recording = interrupted
+            logger.info("Barge-in interrupted playback and captured a new utterance")
+        return transcript, response
+
+    def _speak(self, response: str) -> Recording | None:
+        chunks = self._tts_chunks(response)
+        listen_for_barge_in = getattr(self.recorder, "listen_for_barge_in", None)
+        stop_playback = getattr(self.speaker, "stop_playback", None)
+        if (
+            not self.config.audio.barge_in_enabled
+            or not callable(listen_for_barge_in)
+            or not callable(stop_playback)
+        ):
+            self.speaker.play_pcm_stream(chunks, source_rate=24_000)
+            return None
+
+        playback_active = threading.Event()
+        playback_active.set()
+        interrupted: list[Recording] = []
+        listener_error: list[Exception] = []
+
+        def listen() -> None:
+            try:
+                recording = listen_for_barge_in(
+                    playback_active,
+                    on_speech_start=stop_playback,
+                )
+                if recording is not None:
+                    interrupted.append(recording)
+            except NoSpeechError:
+                return
+            except AudioDeviceError as exc:
+                listener_error.append(exc)
+            except Exception as exc:  # noqa: BLE001 - playback must still finish
+                listener_error.append(exc)
+
+        listener = threading.Thread(
+            target=listen,
+            name="dsh-voice-barge-in",
+            daemon=True,
+        )
+        listener.start()
+        try:
+            self.speaker.play_pcm_stream(chunks, source_rate=24_000)
+        finally:
+            playback_active.clear()
+            listener.join(timeout=self.config.audio.max_utterance_seconds + 3)
+        if listener.is_alive():
+            logger.warning("Barge-in listener did not stop after playback ended")
+        if listener_error:
+            logger.warning("Barge-in unavailable for this reply: %s", listener_error[0])
+        return interrupted[0] if interrupted else None
+
+    def _tts_chunks(self, response: str):
+        for index, (segment, chunks) in enumerate(self.tts.tts_segments(response)):
+            logger.info("Speaking TTS segment %d (%d chars)", index + 1, len(segment))
+            yield from chunks
+
+    def _append_conversation(self, role: str, text: str) -> None:
+        timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        with (
+            self._conversation_lock,
+            self._conversation_log.open("a", encoding="utf-8") as handle,
+        ):
+            handle.write(f"[{timestamp}] {role}:\n{text.rstrip()}\n\n")
+            handle.flush()
+
+    def run_once(self) -> tuple[str, str] | None:
+        while True:
+            try:
+                if self._pending_recording is not None:
+                    recording = self._pending_recording
+                    self._pending_recording = None
+                else:
+                    recording = self.recorder.record()
+            except NoSpeechError as exc:
+                logger.info("%s", exc)
+                return None
+            result = self.handle_recording(recording)
+            if self._pending_recording is None:
+                return result
+
+
+def save_debug_recording(config: AppConfig, recording: Recording) -> Path:
+    """Persist one diagnostic WAV and return its path."""
+
+    target = config.recordings_path / f"utterance-{int(time.time() * 1000)}.wav"
+    target.write_bytes(recording.as_wav(16_000))
+    return target
+
+
+def _prediction_from_recording(recording: Recording):
+    from .turn_detection import TurnPrediction
+
+    return TurnPrediction(
+        complete=True,
+        probability=recording.endpoint_probability or 0.0,
+        model=recording.endpoint_model or "pipecat-smart-turn-v3.2",
+    )

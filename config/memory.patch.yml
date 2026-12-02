@@ -1,0 +1,10 @@
+- insert:
+    - id: memory-reference
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: memory
+        transport: stdio
+        command: mcp-server-memory
+        cwd: !!js process.cwd()
+        env:
+          MEMORY_FILE_PATH: !!js process.env.DSH_MEMORY_FILE_PATH

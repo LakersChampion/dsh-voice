@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dsh-voice"
+version = "0.1.0"
+description = "Bluetooth voice gateway for DeepSeek Harness"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+  "httpx>=0.28,<1",
+  "numpy>=2.0,<3",
+  "pydantic>=2.12,<3",
+  "sounddevice>=0.5,<1",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest>=8.0,<9",
+]
+
+[project.scripts]
+dsh-voice = "dsh_voice.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dsh_voice"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]

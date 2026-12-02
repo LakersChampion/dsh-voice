@@ -1,0 +1,288 @@
+"""Official DeepSeek Harness SDK integration."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Self
+
+from .config import AppConfig
+from .errors import DshRuntimeError
+from .session_store import SessionRecord, SessionStore
+
+logger = logging.getLogger(__name__)
+
+
+class DshAgentBridge:
+    """Drive a persistent DSH Session through the official Python SDK."""
+
+    def __init__(
+        self,
+        config: AppConfig,
+        *,
+        session_store: SessionStore | None = None,
+        harness_factory: Any | None = None,
+    ):
+        self.config = config
+        self.sessions = session_store or SessionStore(config.sessions_path)
+        self._harness_factory = harness_factory
+        self._harness: Any | None = None
+        self._handles: dict[str, Any] = {}
+        self._lock = threading.RLock()
+
+    def _create_harness(self, environment: dict[str, str]) -> Any:
+        if self._harness_factory is not None:
+            return self._harness_factory(self.config)
+        try:
+            from deepseek_harness import DeepSeekHarness
+        except ImportError as exc:
+            raise DshRuntimeError(
+                "The DeepSeek Harness Python SDK is not installed. "
+                "Install the local SDK from python/sdk."
+            ) from exc
+
+        workspace = (
+            self.config.dsh.workspace or self.config.storage.data_dir / "workspace"
+        )
+        workspace.mkdir(parents=True, exist_ok=True)
+        return DeepSeekHarness(
+            dsh_home=str(self.config.dsh.home),
+            dsh_bin=str(self.config.dsh.bin) if self.config.dsh.bin else None,
+            profile=self.config.dsh.profile,
+            patches=[str(path) for path in self.config.dsh.patches],
+            cwd=str(workspace),
+            provider=self.config.dsh.provider,
+            model=self.config.deepseek.model,
+            base_url=self.config.deepseek.chat_base_url,
+            api_key=self.config.deepseek.api_key,
+            env=environment,
+        )
+
+    def _environment(self) -> dict[str, str]:
+        environment = dict(os.environ)
+        path_entries: list[str] = []
+        if self.config.dsh.node_dir is not None:
+            node_dir = str(self.config.dsh.node_dir)
+            path_entries.append(node_dir)
+            environment["DSH_NODE_DIR"] = node_dir
+        if self.config.dsh.bin is not None:
+            path_entries.insert(0, str(self.config.dsh.bin.parent))
+        current_path = environment.get("PATH", "")
+        if path_entries:
+            environment["PATH"] = os.pathsep.join((*path_entries, current_path))
+        if self.config.dsh.memory_file is not None:
+            self.config.dsh.memory_file.parent.mkdir(parents=True, exist_ok=True)
+            environment["DSH_MEMORY_FILE_PATH"] = str(self.config.dsh.memory_file)
+        environment["DSH_PHONE_MAC"] = self.config.presence.phone_mac or ""
+        environment["DSH_PHONE_IP"] = self.config.presence.phone_ip or ""
+        environment["DSH_PRESENCE_DB"] = str(self.config.presence.database_path)
+        environment["DSH_PRESENCE_PROVIDER"] = self.config.presence.provider
+        environment["DSH_PRESENCE_COMMAND"] = json.dumps(
+            self.config.presence.command,
+            ensure_ascii=False,
+        )
+        environment["DSH_PRESENCE_POLL_SECONDS"] = str(
+            self.config.presence.poll_interval_seconds
+        )
+        environment["DSH_PRESENCE_GRACE_SECONDS"] = str(
+            self.config.presence.absence_grace_seconds
+        )
+        environment["DSH_PRESENCE_TIME_ZONE"] = self.config.dsh.time_zone
+        environment["DSH_PRESENCE_STALE_AS_PRESENT"] = (
+            "1" if self.config.presence.stale_counts_as_present else "0"
+        )
+        environment["DSH_MEMORY_CLOUD_URL"] = self.config.memory_cloud.url or ""
+        environment["DSH_MEMORY_CLOUD_TOKEN"] = self.config.memory_cloud.token or ""
+        environment["DSH_MEMORY_CLOUD_NAMESPACE"] = self.config.memory_cloud.namespace
+        environment["DSH_MEMORY_SYNC_DEVICE_ID"] = self.config.memory_cloud.device_id
+        environment["DSH_MEMORY_SYNC_STATE_DB"] = str(
+            self.config.memory_cloud.state_database_path
+        )
+        environment["DSH_MEMORY_SYNC_IDLE_MINUTES"] = str(
+            self.config.memory_cloud.idle_minutes
+        )
+        environment["DSH_MEMORY_SYNC_POLL_SECONDS"] = str(
+            self.config.memory_cloud.poll_seconds
+        )
+        environment["DSH_MEMORY_SYNC_TIMEOUT_SECONDS"] = str(
+            self.config.memory_cloud.request_timeout_seconds
+        )
+        environment["DSH_MEMORY_SYNC_MIN_OBSERVATION_CHARS"] = str(
+            self.config.memory_cloud.min_observation_chars
+        )
+        environment["DSH_AGENT_BRAIN_DIR"] = (
+            str(self.config.agent_brain.data_dir)
+            if self.config.agent_brain.enabled
+            else ""
+        )
+        environment["DSH_AGENT_EVOLUTION_ENABLED"] = (
+            "1" if self.config.agent_brain.evolution_enabled else "0"
+        )
+        environment["DSH_AGENT_EVOLUTION_IDLE_MINUTES"] = str(
+            self.config.agent_brain.evolution_idle_minutes
+        )
+        environment["DSH_AGENT_EVOLUTION_MIN_TURNS"] = str(
+            self.config.agent_brain.evolution_min_turns
+        )
+        environment["DSH_AGENT_EVOLUTION_POLL_SECONDS"] = str(
+            self.config.agent_brain.evolution_poll_seconds
+        )
+        environment["DSH_AGENT_DEEP_DREAM_HOUR"] = str(
+            self.config.agent_brain.deep_dream_hour
+        )
+        environment["DSH_AGENT_DEEP_DREAM_MINUTE"] = str(
+            self.config.agent_brain.deep_dream_minute
+        )
+        environment["DSH_AGENT_EMBEDDING_SERVICE_URL"] = (
+            self.config.agent_brain.embedding_service_url
+        )
+        environment["DSH_AGENT_EMBEDDING_MODEL"] = (
+            self.config.agent_brain.embedding_model
+        )
+        environment["DSH_AGENT_REQUEST_TIMEOUT_SECONDS"] = str(
+            self.config.agent_brain.request_timeout_seconds
+        )
+        environment["DSH_AGENT_MAX_REVIEW_CHARS"] = str(
+            self.config.agent_brain.max_review_chars
+        )
+        environment["DEEPSEEK_CHAT_BASE_URL"] = self.config.deepseek.chat_base_url
+        environment["DEEPSEEK_MODEL"] = self.config.deepseek.model
+        return environment
+
+    def _preflight_memory_sync(self, environment: dict[str, str]) -> None:
+        cloud = self.config.memory_cloud
+        if not cloud.enabled or not cloud.preflight_sync:
+            return
+        project_root = Path(__file__).resolve().parents[2]
+        cli = project_root / "plugins" / "dsh-memory-sync" / "bin" / "sync.js"
+        if not cli.is_file():
+            message = f"Memory sync CLI not found: {cli}"
+            if cloud.fail_on_preflight_error:
+                raise DshRuntimeError(message)
+            logger.warning(message)
+            return
+        node = (
+            self.config.dsh.node_dir / "node.exe"
+            if self.config.dsh.node_dir is not None
+            else Path("node")
+        )
+        try:
+            result = subprocess.run(
+                [str(node), str(cli), "--once", "--apply"],
+                cwd=project_root,
+                env=environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=cloud.request_timeout_seconds + 10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            message = f"Memory preflight sync failed: {exc}"
+            if cloud.fail_on_preflight_error:
+                raise DshRuntimeError(message) from exc
+            logger.warning(message)
+            return
+        if result.returncode != 0:
+            message = (
+                "Memory preflight sync failed: "
+                f"{result.stderr.strip() or result.stdout.strip()}"
+            )
+            if cloud.fail_on_preflight_error:
+                raise DshRuntimeError(message)
+            logger.warning(message)
+            return
+        logger.info("Memory preflight sync: %s", result.stdout.strip())
+
+    def start(self) -> None:
+        with self._lock:
+            if self._harness is None:
+                environment = self._environment()
+                self._preflight_memory_sync(environment)
+                self._harness = self._create_harness(environment)
+                try:
+                    self._harness.start()
+                except Exception as exc:
+                    raise DshRuntimeError(
+                        f"Cannot start DeepSeek Harness: {exc}"
+                    ) from exc
+
+    def ask(self, text: str) -> str:
+        """Run one real DSH turn and return its final assistant text."""
+
+        prompt = text.strip()
+        if not prompt:
+            raise DshRuntimeError("Refusing to send an empty prompt to DSH.")
+        with self._lock:
+            self.start()
+            assert self._harness is not None
+            user_id = self.config.identity.user_id
+            device_id = self.config.identity.device_id
+            handle = self._handles.get(user_id)
+            if handle is None:
+                record = self.sessions.get(user_id)
+                if record is None:
+                    record = SessionRecord(
+                        user_id=user_id,
+                        session_id=f"voice-{uuid.uuid4().hex}",
+                        created_at=_now_ms(),
+                        updated_at=_now_ms(),
+                        devices=(device_id,),
+                    )
+                    self.sessions.put(record)
+                    handle = self._harness.start_session(record.session_id)
+                else:
+                    try:
+                        handle = self._harness.resume_session(record.session_id)
+                    except Exception as exc:
+                        raise DshRuntimeError(
+                            "Could not resume DSH Session "
+                            f"{record.session_id!r}. The mapping was preserved to avoid "
+                            "silently losing conversation history."
+                        ) from exc
+                    self.sessions.record_device(user_id, device_id)
+                self._handles[user_id] = handle
+            try:
+                result = handle.run(
+                    prompt,
+                    time_zone=self.config.dsh.time_zone,
+                )
+            except Exception as exc:
+                raise DshRuntimeError(f"DSH turn failed: {exc}") from exc
+            response = getattr(result, "final_response", "")
+            if not isinstance(response, str) or not response.strip():
+                raise DshRuntimeError(
+                    "DSH completed without assistant text. Check the runtime log."
+                )
+            return response.strip()
+
+    def close(self) -> None:
+        with self._lock:
+            harness = self._harness
+            self._harness = None
+            self._handles.clear()
+            if harness is not None:
+                try:
+                    harness.close()
+                except Exception as exc:
+                    raise DshRuntimeError(
+                        f"Cannot close DeepSeek Harness cleanly: {exc}"
+                    ) from exc
+
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc_info: object) -> None:
+        self.close()
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)

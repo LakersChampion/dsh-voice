@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dsh-memory-cloud"
+version = "0.1.0"
+description = "Conflict-safe shared memory cloud for DSH devices"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.135,<1",
+  "psycopg[binary]>=3.2,<4",
+  "sqlalchemy>=2.0,<3",
+  "uvicorn[standard]>=0.40,<1",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9"]
+
+[project.scripts]
+dsh-memory-cloud = "memory_cloud.main:main"
+dsh-memory-cloud-admin = "memory_cloud.admin:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/memory_cloud"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]

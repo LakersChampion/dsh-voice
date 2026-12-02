@@ -1,0 +1,20 @@
+- insert:
+    - id: dsh-agent-brain
+      name: '@dsh-voice/dsh-agent-brain'
+      disabled: !!js "!process.env.DSH_AGENT_BRAIN_DIR"
+      config:
+        dataDir: !!js process.env.DSH_AGENT_BRAIN_DIR
+        evolutionEnabled: !!js "process.env.DSH_AGENT_EVOLUTION_ENABLED !== '0'"
+        evolutionIdleMinutes: !!js "Number(process.env.DSH_AGENT_EVOLUTION_IDLE_MINUTES ?? 10)"
+        evolutionMinTurns: !!js "Number(process.env.DSH_AGENT_EVOLUTION_MIN_TURNS ?? 6)"
+        evolutionPollSeconds: !!js "Number(process.env.DSH_AGENT_EVOLUTION_POLL_SECONDS ?? 30)"
+        deepDreamHour: !!js "Number(process.env.DSH_AGENT_DEEP_DREAM_HOUR ?? 23)"
+        deepDreamMinute: !!js "Number(process.env.DSH_AGENT_DEEP_DREAM_MINUTE ?? 55)"
+        embeddingServiceUrl: !!js "process.env.DSH_AGENT_EMBEDDING_SERVICE_URL ?? 'http://127.0.0.1:8765'"
+        embeddingModel: !!js "process.env.DSH_AGENT_EMBEDDING_MODEL ?? 'BAAI/bge-small-zh-v1.5'"
+        requestTimeoutMs: !!js "Number(process.env.DSH_AGENT_REQUEST_TIMEOUT_SECONDS ?? 60) * 1000"
+        maxReviewChars: !!js "Number(process.env.DSH_AGENT_MAX_REVIEW_CHARS ?? 16000)"
+        presenceDatabasePath: !!js process.env.DSH_PRESENCE_DB
+        chatBaseUrl: !!js "process.env.DEEPSEEK_CHAT_BASE_URL ?? 'https://api.deepseek.com/anthropic'"
+        apiKey: !!js process.env.DEEPSEEK_API_KEY
+        model: !!js "process.env.DEEPSEEK_MODEL ?? 'deepseek-flash'"
