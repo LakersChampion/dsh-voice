@@ -204,5 +204,5 @@ data/
 - 不要把未加认证的 Pipecat 服务或 DSH Preview 端口直接暴露到公网。
 
 更多内容见 [架构](docs/architecture.md)、[故障排查](docs/troubleshooting.md)、
-[Agent Brain](plugins/dsh-agent-brain/README.md) 和
+[变更日志](CHANGELOG.md)、[Agent Brain](plugins/dsh-agent-brain/README.md) 和
 [Memory Sync](plugins/dsh-memory-sync/README.md)。

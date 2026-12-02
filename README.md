@@ -65,4 +65,5 @@ data/
 ```
 
 See [Chinese README](README.zh.md), [architecture](docs/architecture.md), and
-[troubleshooting](docs/troubleshooting.md).
+[troubleshooting](docs/troubleshooting.md). Every commit is summarized in
+[CHANGELOG.md](CHANGELOG.md).
