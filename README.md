@@ -146,6 +146,43 @@ DSH_PHONE_IP=192.168.1.10
 .\scripts\run.ps1 once --wav .\sample.wav
 ```
 
+### 5. 24 小时后台运行
+
+需要让语音 Agent 在关闭终端后继续运行，并在一轮语音处理失败后自动恢复：
+
+```powershell
+.\scripts\start-background.ps1
+```
+
+后台模式会启动一个 watchdog。Agent 进程异常退出时，watchdog 会在 5 秒后重新
+拉起；单轮 ASR、DSH 或 TTS 失败时，主进程记录错误后继续监听，不会因为一次
+临时故障退出。日志位于 `data/logs/`：
+
+- `dsh-voice.log`：结构化运行日志和轮转日志
+- `dsh-voice.out.log` / `dsh-voice.err.log`：最近一次子进程输出
+- `watchdog.log`：启动、退出和重启记录
+
+停止后台服务：
+
+```powershell
+.\scripts\stop-background.ps1
+```
+
+安装 Windows 登录后自动启动：
+
+```powershell
+.\scripts\install-startup.ps1
+```
+
+移除登录自启动：
+
+```powershell
+.\scripts\uninstall-startup.ps1
+```
+
+常驻电脑使用交流电时，建议关闭自动睡眠。本机已将交流电睡眠超时设为“不睡眠”，
+电池模式仍使用系统原来的省电策略。
+
 ## 云端
 
 本地启动：
@@ -205,6 +242,9 @@ data/
 - Windows HFP 麦克风通常是 8 kHz，播放会按设备能力重采样。
 - 云端无法直接观察家庭 Wi-Fi，生产部署需要家里常驻探测节点或路由器命令 Provider。
 - 不要把未加认证的 Pipecat 服务或 DSH Preview 端口直接暴露到公网。
+- 登录自启动依赖 Windows 登录会话；电脑重启后需要登录一次，之后 watchdog 会
+  自动启动并保持。电脑休眠、断网或 API 长时间不可用时，仍然无法保证语音服务
+  可被访问。
 
 更多内容见 [架构](docs/architecture.md)、[故障排查](docs/troubleshooting.md)、
 [变更日志](CHANGELOG.md)、[Agent Brain](plugins/dsh-agent-brain/README.md) 和

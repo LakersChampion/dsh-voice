@@ -121,6 +121,13 @@ def main(argv: list[str] | None = None) -> int:
                             f"audio unavailable, retrying in 3s: {exc}", file=sys.stderr
                         )
                         time.sleep(3)
+                    except DshVoiceError as exc:
+                        logger.warning("Voice turn failed; retrying: %s", exc)
+                        print(
+                            f"voice turn failed, retrying in 3s: {exc}",
+                            file=sys.stderr,
+                        )
+                        time.sleep(3)
             return 2
         finally:
             assistant.close()

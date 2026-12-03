@@ -210,9 +210,23 @@ class DshAgentBridge:
                 try:
                     self._harness.start()
                 except Exception as exc:
+                    self._reset_harness_locked()
                     raise DshRuntimeError(
                         f"Cannot start DeepSeek Harness: {exc}"
                     ) from exc
+
+    def _reset_harness_locked(self) -> None:
+        """Drop a failed harness so the next turn can resume from Session storage."""
+
+        harness = self._harness
+        self._harness = None
+        self._handles.clear()
+        if harness is None:
+            return
+        try:
+            harness.close()
+        except Exception as exc:  # noqa: BLE001 - recovery must not mask the turn error
+            logger.warning("Failed to close the broken DSH runtime: %s", exc)
 
     def ask(self, text: str) -> str:
         """Run one real DSH turn and return its final assistant text."""
@@ -255,9 +269,11 @@ class DshAgentBridge:
                     time_zone=self.config.dsh.time_zone,
                 )
             except Exception as exc:
+                self._reset_harness_locked()
                 raise DshRuntimeError(f"DSH turn failed: {exc}") from exc
             response = getattr(result, "final_response", "")
             if not isinstance(response, str) or not response.strip():
+                self._reset_harness_locked()
                 raise DshRuntimeError(
                     "DSH completed without assistant text. Check the runtime log."
                 )

@@ -3,8 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from dsh_voice.config import load_config
 from dsh_voice.dsh_bridge import DshAgentBridge
+from dsh_voice.errors import DshRuntimeError
 
 
 class FakeHandle:
@@ -98,6 +101,56 @@ def test_same_process_reuses_handle(tmp_path: Path) -> None:
     bridge.ask("one")
     bridge.ask("two")
     assert len(harness.started_sessions) == 1
+    bridge.close()
+
+
+def test_failed_turn_resets_runtime_and_resumes_session(tmp_path: Path) -> None:
+    class FailingHandle:
+        def run(self, prompt: str, *, time_zone: str):
+            raise RuntimeError("runtime disconnected")
+
+    class FailingHarness(FakeHarness):
+        def start_session(self, session_id: str):
+            self.started_sessions.append(session_id)
+            return FailingHandle()
+
+    first = FailingHarness()
+    second = FakeHarness()
+    harnesses = iter([first, second])
+    bridge = DshAgentBridge(
+        _config(tmp_path),
+        harness_factory=lambda _config: next(harnesses),
+    )
+
+    with pytest.raises(DshRuntimeError, match="DSH turn failed"):
+        bridge.ask("one")
+
+    assert first.closed
+    assert bridge.ask("two") == "answer:two"
+    assert second.resumed_sessions == first.started_sessions
+    bridge.close()
+
+
+def test_empty_assistant_response_resets_runtime(tmp_path: Path) -> None:
+    class EmptyHandle:
+        def run(self, prompt: str, *, time_zone: str):
+            return SimpleNamespace(final_response="")
+
+    class EmptyHarness(FakeHarness):
+        def start_session(self, session_id: str):
+            self.started_sessions.append(session_id)
+            return EmptyHandle()
+
+    harness = EmptyHarness()
+    bridge = DshAgentBridge(
+        _config(tmp_path),
+        harness_factory=lambda _config: harness,
+    )
+
+    with pytest.raises(DshRuntimeError, match="without assistant text"):
+        bridge.ask("one")
+
+    assert harness.closed
     bridge.close()
 
 
