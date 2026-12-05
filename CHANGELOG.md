@@ -131,6 +131,12 @@
 - 语音网关自动把声纹观察写入身份融合数据库。
 - 每个 `speaker_id` 使用独立的 DSH runtime、Session 和 Agent Brain 目录。
 
+### 2026-12-05 - Linux 和 ESP32 接入
+
+- 新增 ESP32 HTTP 语音网关 `/v1/utterance`，支持 WAV 输入和 PCM16 语音返回。
+- 新增 Linux 原生安装、启动脚本和 Linux 配置模板。
+- 新增 ESP32 协议文档和设备认证 token。
+
 ### 2026-12-03 - 后台稳定性修复
 
 - 修复单轮 DSH 返回空回复时整个语音进程退出的问题；现在记录错误后继续监听。

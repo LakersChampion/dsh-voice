@@ -229,6 +229,17 @@ DSH_PHONE_IP=192.168.1.10
 常驻电脑使用交流电时，建议关闭自动睡眠。本机已将交流电睡眠超时设为“不睡眠”，
 电池模式仍使用系统原来的省电策略。
 
+### 6. ESP32 / Linux 网关
+
+ESP32 和 Linux 服务器使用独立的 HTTP 语音网关，不需要 Linux 上存在蓝牙耳机：
+
+```text
+ESP32 录音 -> POST /v1/utterance -> SenseVoice + 声纹 + DSH + TTS
+          <- base64 PCM16 语音和文字
+```
+
+详细协议、Linux 安装和硬件适配说明见 [ESP32 网关](docs/esp32-gateway.md)。
+
 ## 云端
 
 本地启动：

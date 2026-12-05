@@ -3,6 +3,8 @@ config.toml
 .venv/
 .pipecat-venv/
 .sensevoice-venv/
+.tools/
+models/
 __pycache__/
 *.py[cod]
 .pytest_cache/

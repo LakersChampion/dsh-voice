@@ -142,6 +142,7 @@ class VoiceAssistant:
         )
         self._closeables.append(self._identity_events)
         self._runtime_session_id = f"voice-runtime-{uuid.uuid4().hex}"
+        self.last_observation: SpeechObservation | None = None
         start_agent = getattr(self.agent, "start", None)
         if callable(start_agent):
             start_agent()
@@ -201,6 +202,7 @@ class VoiceAssistant:
             if isinstance(recognized, SpeechObservation)
             else SpeechObservation.from_text(str(recognized))
         )
+        self.last_observation = observation
         raw_transcript = observation.text
         transcript = self.transcript_processor.process(raw_transcript)
         if not transcript:

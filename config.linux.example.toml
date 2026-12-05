@@ -1,0 +1,151 @@
+[deepseek]
+base_url = "https://api.deepseek.com"
+chat_base_url = "https://api.deepseek.com/anthropic"
+model = "deepseek-flash"
+request_timeout_seconds = 120
+tts_voice = "stella"
+
+[doubao_tts]
+enabled = false
+api_key = ""
+base_url = "https://openspeech.bytedance.com"
+resource_id = "seed-tts-2.0"
+voice = "zh_female_vv_uranus_bigtts"
+emotion = "auto"
+speech_rate = 0
+request_timeout_seconds = 60
+
+[speech_input]
+provider = "sensevoice"
+service_url = "http://127.0.0.1:8766"
+autostart = true
+python_executable = ".sensevoice-venv/bin/python"
+service_script = "services/sensevoice_service.py"
+model_name = "iic/SenseVoiceSmall"
+model_cache_dir = "models"
+speaker_enabled = true
+speaker_model_path = "models/wespeaker_zh_cnceleb_resnet34.onnx"
+speaker_database_path = "data/speakers/profiles.sqlite"
+speaker_threshold = 0.6
+speaker_initial_ttl_days = 3
+language = "auto"
+device = "cpu"
+request_timeout_seconds = 90
+fallback_to_deepseek = true
+
+[dsh]
+home = "data/dsh-home"
+bin = ".runtime/node_modules/.bin/dsh"
+node_dir = ".tools/node-v24.22.3-linux-x64"
+profile = "sdk"
+provider = "deepseek-official"
+time_zone = "Asia/Shanghai"
+patches = [
+  "config/dsh-voice.patch.yml",
+  "config/memory.patch.yml",
+]
+memory_file = "data/memory.jsonl"
+
+[identity]
+user_id = "local-user"
+device_id = "linux-voice-gateway"
+
+[presence]
+phone_mac = ""
+phone_ip = ""
+provider = "windows-neighbor"
+command = []
+database_path = "data/presence/presence.sqlite"
+poll_interval_seconds = 15
+absence_grace_seconds = 180
+stale_counts_as_present = false
+
+[memory_cloud]
+url = ""
+token = ""
+namespace = "local-user"
+device_id = "linux-voice-gateway"
+state_database_path = "data/memory-sync/state.sqlite"
+idle_minutes = 5
+poll_seconds = 30
+request_timeout_seconds = 20
+min_observation_chars = 4
+preflight_sync = true
+fail_on_preflight_error = false
+
+[identity_fusion]
+enabled = true
+database_path = "data/identity/identity.sqlite"
+review_hour = 2
+review_minute = 0
+poll_seconds = 60
+window_days = 30
+cooccurrence_seconds = 600
+arrival_seconds = 900
+departure_seconds = 900
+bind_threshold = 0.82
+reject_threshold = 0.25
+support_reviews = 3
+reject_reviews = 2
+probability_smoothing = 0.65
+max_pairs = 40
+request_timeout_seconds = 60
+
+[transcript]
+cleanup_enabled = true
+semantic_refinement = true
+min_refine_chars = 4
+max_tokens = 512
+request_timeout_seconds = 20
+
+[turn_detection]
+enabled = false
+service_url = "http://127.0.0.1:8765"
+autostart = false
+python_executable = ".pipecat-venv/bin/python"
+service_script = "services/pipecat_service.py"
+complete_threshold = 0.65
+probe_after_ms = 500
+complete_after_silence_ms = 650
+check_interval_ms = 250
+max_wait_ms = 6000
+fallback_silence_ms = 1400
+profile_database_path = "data/speech/profile.sqlite"
+personalization_enabled = true
+continuation_window_seconds = 8
+request_timeout_seconds = 5
+
+[agent_brain]
+enabled = true
+data_dir = "data/agent-brain"
+evolution_enabled = true
+evolution_idle_minutes = 10
+evolution_min_turns = 6
+evolution_poll_seconds = 30
+deep_dream_hour = 23
+deep_dream_minute = 55
+embedding_service_url = "http://127.0.0.1:8765"
+embedding_model = "BAAI/bge-small-zh-v1.5"
+request_timeout_seconds = 60
+max_review_chars = 16000
+
+[audio]
+input_name = "ESP32"
+output_name = "ESP32"
+input_sample_rate = 16000
+output_sample_rate = 24000
+block_ms = 30
+capture_mode = "auto"
+silence_ms = 900
+min_speech_ms = 300
+max_utterance_seconds = 120
+vad_threshold = 0.018
+pre_roll_ms = 300
+playback_gain = 1.0
+barge_in_enabled = false
+barge_in_threshold = 0.035
+barge_in_speech_ms = 180
+barge_in_grace_ms = 200
+
+[storage]
+data_dir = "data"
