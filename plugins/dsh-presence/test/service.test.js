@@ -146,7 +146,7 @@ test('history groups away intervals by local day', async () => {
 
 test('normalizes MAC and understands command JSON', async () => {
   assert.equal(normalizeMac('aa-bb-cc-dd-ee-ff'), 'AA:BB:CC:DD:EE:FF')
-  assert.equal(normalizeIpv4('192.168.001.101'), '192.168.1.10')
+  assert.equal(normalizeIpv4('192.168.001.101'), '192.168.1.101')
   assert.throws(() => normalizeIpv4('192.168.1.999'), /Invalid IPv4/u)
   const provider = new CommandPresenceProvider({
     command: [

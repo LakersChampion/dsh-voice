@@ -25,6 +25,12 @@ try {
 } finally {
     Pop-Location
 }
+Push-Location "plugins\dsh-identity-fusion"
+try {
+    & $node --test
+} finally {
+    Pop-Location
+}
 Push-Location "cloud\memory-cloud"
 try {
     & "..\..\.venv\Scripts\python.exe" -m pytest -q
@@ -73,6 +79,10 @@ if (-not (Test-Path -LiteralPath $memorySyncPackage)) {
 $agentBrainPackage = Join-Path $PWD "data\dsh-home\profiles\sdk\node_modules\@dsh-voice\dsh-agent-brain\package.json"
 if (-not (Test-Path -LiteralPath $agentBrainPackage)) {
     throw "Agent Brain plugin is not installed in the DSH profile"
+}
+$identityPackage = Join-Path $PWD "data\dsh-home\profiles\sdk\node_modules\@dsh-voice\dsh-identity-fusion\package.json"
+if (-not (Test-Path -LiteralPath $identityPackage)) {
+    throw "Identity fusion plugin is not installed in the DSH profile"
 }
 Write-Host "DSH_PLUGINS_INSTALLED"
 

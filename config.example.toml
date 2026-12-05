@@ -68,6 +68,24 @@ min_observation_chars = 4
 preflight_sync = true
 fail_on_preflight_error = false
 
+[identity_fusion]
+enabled = true
+database_path = "data/identity/identity.sqlite"
+review_hour = 2
+review_minute = 0
+poll_seconds = 60
+window_days = 30
+cooccurrence_seconds = 600
+arrival_seconds = 900
+departure_seconds = 900
+bind_threshold = 0.82
+reject_threshold = 0.25
+support_reviews = 3
+reject_reviews = 2
+probability_smoothing = 0.65
+max_pairs = 40
+request_timeout_seconds = 60
+
 [transcript]
 cleanup_enabled = true
 semantic_refinement = true

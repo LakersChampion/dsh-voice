@@ -179,6 +179,29 @@ class MemoryCloudConfig(BaseModel):
         return bool(self.url and self.token)
 
 
+class IdentityFusionConfig(BaseModel):
+    """Nightly mobile-device to voice-profile ownership inference."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    database_path: Path = Path("data/identity/identity.sqlite")
+    review_hour: int = Field(default=2, ge=0, le=23)
+    review_minute: int = Field(default=0, ge=0, le=59)
+    poll_seconds: float = Field(default=60, ge=10, le=3600)
+    window_days: int = Field(default=30, ge=1, le=365)
+    cooccurrence_seconds: float = Field(default=600, ge=10, le=86_400)
+    arrival_seconds: float = Field(default=900, ge=10, le=86_400)
+    departure_seconds: float = Field(default=900, ge=10, le=86_400)
+    bind_threshold: float = Field(default=0.82, ge=0, le=1)
+    reject_threshold: float = Field(default=0.25, ge=0, le=1)
+    support_reviews: int = Field(default=3, ge=1, le=30)
+    reject_reviews: int = Field(default=2, ge=1, le=30)
+    probability_smoothing: float = Field(default=0.65, ge=0, le=1)
+    max_pairs: int = Field(default=40, ge=1, le=500)
+    request_timeout_seconds: float = Field(default=60, ge=5, le=300)
+
+
 class TranscriptConfig(BaseModel):
     """ASR cleanup and intent extraction before the Agent sees a prompt."""
 
@@ -276,6 +299,7 @@ class AppConfig(BaseModel):
     identity: IdentityConfig = Field(default_factory=IdentityConfig)
     presence: PresenceConfig = Field(default_factory=PresenceConfig)
     memory_cloud: MemoryCloudConfig = Field(default_factory=MemoryCloudConfig)
+    identity_fusion: IdentityFusionConfig = Field(default_factory=IdentityFusionConfig)
     transcript: TranscriptConfig = Field(default_factory=TranscriptConfig)
     turn_detection: TurnDetectionConfig = Field(default_factory=TurnDetectionConfig)
     agent_brain: AgentBrainConfig = Field(default_factory=AgentBrainConfig)
@@ -296,6 +320,10 @@ class AppConfig(BaseModel):
         self.recordings_path.mkdir(parents=True, exist_ok=True)
         self.presence.database_path.parent.mkdir(parents=True, exist_ok=True)
         self.memory_cloud.state_database_path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+        self.identity_fusion.database_path.parent.mkdir(
             parents=True,
             exist_ok=True,
         )
@@ -787,6 +815,54 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             "on",
         }
 
+    identity_raw = raw.setdefault("identity_fusion", {})
+    identity_db = _path(
+        _env_value(
+            "DSH_IDENTITY_DB",
+            dotenv,
+            default=identity_raw.get(
+                "database_path",
+                data_dir / "identity" / "identity.sqlite",
+            ),
+        ),
+        base_dir=base_dir,
+    )
+    if identity_db is not None:
+        identity_raw["database_path"] = identity_db
+    enabled_value = _env_value("DSH_IDENTITY_ENABLED", dotenv)
+    if enabled_value is not None:
+        identity_raw["enabled"] = enabled_value.strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+    for key, environment in (
+        ("review_hour", "DSH_IDENTITY_REVIEW_HOUR"),
+        ("review_minute", "DSH_IDENTITY_REVIEW_MINUTE"),
+        ("poll_seconds", "DSH_IDENTITY_POLL_SECONDS"),
+        ("window_days", "DSH_IDENTITY_WINDOW_DAYS"),
+        ("cooccurrence_seconds", "DSH_IDENTITY_COOCCURRENCE_SECONDS"),
+        ("arrival_seconds", "DSH_IDENTITY_ARRIVAL_SECONDS"),
+        ("departure_seconds", "DSH_IDENTITY_DEPARTURE_SECONDS"),
+        ("bind_threshold", "DSH_IDENTITY_BIND_THRESHOLD"),
+        ("reject_threshold", "DSH_IDENTITY_REJECT_THRESHOLD"),
+        ("support_reviews", "DSH_IDENTITY_SUPPORT_REVIEWS"),
+        ("reject_reviews", "DSH_IDENTITY_REJECT_REVIEWS"),
+        ("probability_smoothing", "DSH_IDENTITY_PROBABILITY_SMOOTHING"),
+        ("max_pairs", "DSH_IDENTITY_MAX_PAIRS"),
+        ("request_timeout_seconds", "DSH_IDENTITY_REQUEST_TIMEOUT_SECONDS"),
+    ):
+        _set_if_present(
+            identity_raw,
+            key,
+            _env_value(
+                environment,
+                dotenv,
+                default=identity_raw.get(key),
+            ),
+        )
+
     turn_raw = raw.setdefault("turn_detection", {})
     _set_if_present(
         turn_raw,
@@ -944,6 +1020,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     raw["storage"] = {**storage_raw, "data_dir": data_dir}
     raw["doubao_tts"] = doubao_raw
     raw["speech_input"] = speech_raw
+    raw["identity_fusion"] = identity_raw
     raw["turn_detection"] = turn_raw
     raw["agent_brain"] = brain_raw
 

@@ -100,6 +100,8 @@ cd E:\dsharness\软件\dsh-voice
 - SenseVoice/FunASR 独立环境 `.sensevoice-venv`
 - DSH npm 运行时 `.runtime`
 - SDK Profile 中的 `dsh-presence`、`dsh-memory-sync`、`dsh-agent-brain`
+- 身份融合插件 `dsh-identity-fusion`，记录移动设备事件和声纹事件，夜间用 LLM
+  估计设备归属概率
 - Smart Turn 和中文向量模型缓存
 
 ### 2. 配置

@@ -65,6 +65,8 @@ Ensure-LocalBundle -Name "@dsh-voice/dsh-memory-sync" `
     -Path (Join-Path $Root "plugins\dsh-memory-sync")
 Ensure-LocalBundle -Name "@dsh-voice/dsh-agent-brain" `
     -Path (Join-Path $Root "plugins\dsh-agent-brain")
+Ensure-LocalBundle -Name "@dsh-voice/dsh-identity-fusion" `
+    -Path (Join-Path $Root "plugins\dsh-identity-fusion")
 
 if (-not (Test-Path -LiteralPath ".env")) {
     Copy-Item -LiteralPath ".env.example" -Destination ".env"

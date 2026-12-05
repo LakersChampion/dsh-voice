@@ -97,6 +97,33 @@ class DshAgentBridge:
         environment["DSH_PRESENCE_STALE_AS_PRESENT"] = (
             "1" if self.config.presence.stale_counts_as_present else "0"
         )
+        identity = self.config.identity_fusion
+        identity.database_path.parent.mkdir(parents=True, exist_ok=True)
+        environment["DSH_IDENTITY_ENABLED"] = "1" if identity.enabled else "0"
+        environment["DSH_IDENTITY_DB"] = str(identity.database_path)
+        environment["DSH_IDENTITY_TIME_ZONE"] = self.config.dsh.time_zone
+        environment["DSH_IDENTITY_REVIEW_HOUR"] = str(identity.review_hour)
+        environment["DSH_IDENTITY_REVIEW_MINUTE"] = str(identity.review_minute)
+        environment["DSH_IDENTITY_POLL_SECONDS"] = str(identity.poll_seconds)
+        environment["DSH_IDENTITY_WINDOW_DAYS"] = str(identity.window_days)
+        environment["DSH_IDENTITY_COOCCURRENCE_SECONDS"] = str(
+            identity.cooccurrence_seconds
+        )
+        environment["DSH_IDENTITY_ARRIVAL_SECONDS"] = str(identity.arrival_seconds)
+        environment["DSH_IDENTITY_DEPARTURE_SECONDS"] = str(
+            identity.departure_seconds
+        )
+        environment["DSH_IDENTITY_BIND_THRESHOLD"] = str(identity.bind_threshold)
+        environment["DSH_IDENTITY_REJECT_THRESHOLD"] = str(identity.reject_threshold)
+        environment["DSH_IDENTITY_SUPPORT_REVIEWS"] = str(identity.support_reviews)
+        environment["DSH_IDENTITY_REJECT_REVIEWS"] = str(identity.reject_reviews)
+        environment["DSH_IDENTITY_PROBABILITY_SMOOTHING"] = str(
+            identity.probability_smoothing
+        )
+        environment["DSH_IDENTITY_MAX_PAIRS"] = str(identity.max_pairs)
+        environment["DSH_IDENTITY_REQUEST_TIMEOUT_SECONDS"] = str(
+            identity.request_timeout_seconds
+        )
         environment["DSH_MEMORY_CLOUD_URL"] = self.config.memory_cloud.url or ""
         environment["DSH_MEMORY_CLOUD_TOKEN"] = self.config.memory_cloud.token or ""
         environment["DSH_MEMORY_CLOUD_NAMESPACE"] = self.config.memory_cloud.namespace

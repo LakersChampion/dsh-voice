@@ -1,0 +1,24 @@
+- insert:
+    - id: dsh-identity-fusion
+      name: '@dsh-voice/dsh-identity-fusion'
+      disabled: !!js "process.env.DSH_IDENTITY_ENABLED === '0' || !process.env.DSH_IDENTITY_DB"
+      config:
+        databasePath: !!js process.env.DSH_IDENTITY_DB
+        timeZone: !!js "process.env.DSH_IDENTITY_TIME_ZONE ?? 'Asia/Shanghai'"
+        reviewHour: !!js "Number(process.env.DSH_IDENTITY_REVIEW_HOUR ?? 2)"
+        reviewMinute: !!js "Number(process.env.DSH_IDENTITY_REVIEW_MINUTE ?? 0)"
+        pollSeconds: !!js "Number(process.env.DSH_IDENTITY_POLL_SECONDS ?? 60)"
+        windowDays: !!js "Number(process.env.DSH_IDENTITY_WINDOW_DAYS ?? 30)"
+        coOccurrenceWindowSeconds: !!js "Number(process.env.DSH_IDENTITY_COOCCURRENCE_SECONDS ?? 600)"
+        arrivalWindowSeconds: !!js "Number(process.env.DSH_IDENTITY_ARRIVAL_SECONDS ?? 900)"
+        departureWindowSeconds: !!js "Number(process.env.DSH_IDENTITY_DEPARTURE_SECONDS ?? 900)"
+        bindThreshold: !!js "Number(process.env.DSH_IDENTITY_BIND_THRESHOLD ?? 0.82)"
+        rejectThreshold: !!js "Number(process.env.DSH_IDENTITY_REJECT_THRESHOLD ?? 0.25)"
+        supportReviews: !!js "Number(process.env.DSH_IDENTITY_SUPPORT_REVIEWS ?? 3)"
+        rejectReviews: !!js "Number(process.env.DSH_IDENTITY_REJECT_REVIEWS ?? 2)"
+        probabilitySmoothing: !!js "Number(process.env.DSH_IDENTITY_PROBABILITY_SMOOTHING ?? 0.65)"
+        maxPairsPerReview: !!js "Number(process.env.DSH_IDENTITY_MAX_PAIRS ?? 40)"
+        chatBaseUrl: !!js "process.env.DEEPSEEK_CHAT_BASE_URL ?? 'https://api.deepseek.com/anthropic'"
+        apiKey: !!js process.env.DEEPSEEK_API_KEY
+        model: !!js "process.env.DEEPSEEK_MODEL ?? 'deepseek-flash'"
+        requestTimeoutSeconds: !!js "Number(process.env.DSH_IDENTITY_REQUEST_TIMEOUT_SECONDS ?? 60)"
