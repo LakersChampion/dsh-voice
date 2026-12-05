@@ -21,8 +21,8 @@
 - `review_runs`：夜间任务执行记录。
 
 当前 `dsh-presence` 的到家/离家转换会自动发送为移动设备
-`connected`/`disconnected` 事件。声纹观察由语音侧车后续通过
-`identity_record_voice_event` 写入。
+`connected`/`disconnected` 事件。语音网关会把 SenseVoice/sherpa-onnx 识别到
+的声纹观察自动写入数据库；工具接口也可以用于其他设备侧车。
 
 ## 夜间复盘
 
@@ -73,6 +73,7 @@ DSH_IDENTITY_MAX_PAIRS=40
 
 ## 第一版限制
 
-- Presence 的 Wi-Fi 事件已自动转发；声纹服务事件还需要语音侧车接入。
+- Presence 的 Wi-Fi 事件和当前语音网关的声纹观察已自动转发；其他设备需要
+  通过工具接口接入。
 - 未实现声纹档案 TTL、访客临时档案和主人/客人状态机；这些属于下一层身份生命周期逻辑。
 - `confirmed` 只能由 `identity_confirm_binding` 或后续安全绑定流程创建，LLM 不能直接确认。

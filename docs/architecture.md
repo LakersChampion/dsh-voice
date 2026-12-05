@@ -14,7 +14,7 @@ AudioRecorder
   -> DshAgentBridge
        -> Python DSH SDK
        -> sdk Profile
-       -> 固定 user_id 的持久 Session
+       -> speaker_id -> 独立 user harness + 持久 Session
   -> DSH Agent Loop
        -> Agent Brain
        -> Presence
@@ -27,6 +27,28 @@ AudioRecorder
 设备层只负责音频、ASR/TTS、身份路由和失败恢复。对话状态、模型循环、工具执行、
 上下文压缩和插件协作都由 DSH 持有。
 
+## 身份路由和身份融合
+
+```text
+SenseVoice ASR + sherpa-onnx speaker embedding
+  -> speaker_id / speaker_similarity
+  -> DshAgentBridge 选择独立 user harness
+  -> Agent Brain: data/agent-brain/users/<speaker_id>/
+  -> DSH SessionStore: 每个 speaker_id 一个持久 Session
+
+Presence Wi-Fi transition
+  -> dsh-presence 发送 connected/disconnected
+  -> dsh-identity-fusion 写入 device_events
+
+Voice observation
+  -> IdentityVoiceEventStore 写入 voice_events
+  -> 夜间 LLM 评估 speaker_id + device_id 同一拥有者概率
+  -> 确定性状态机更新 speaker_device_bindings
+```
+
+身份融合插件只保存 profile ID、设备事件、概率和审计数据，不保存原始音频；
+声纹 embedding 保存在本地 speaker-profile SQLite 中。
+
 ## 插件边界
 
 DSH 源码仓库保持干净。本地 Bundle 通过 Profile 的
@@ -35,6 +57,7 @@ DSH 源码仓库保持干净。本地 Bundle 通过 Profile 的
 - `@dsh-voice/dsh-presence`
 - `@dsh-voice/dsh-memory-sync`
 - `@dsh-voice/dsh-agent-brain`
+- `@dsh-voice/dsh-identity-fusion`
 
 `DshAgentBridge` 在启动 DSH 前把插件配置写入子进程环境变量：
 
@@ -114,7 +137,9 @@ Agent Brain .md files
 
 ## 用户隔离
 
-本地语音进程当前使用一个配置身份。云端 namespace 已支持多用户隔离：
+本地语音进程默认身份仍是配置中的主人；检测到其他 `speaker_id` 时，DSH Bridge
+会创建独立的 DSH runtime、Session 和 Agent Brain 目录。云端 namespace 已支持
+多用户隔离：
 
 - 每个 device token 只能访问绑定 namespace；
 - 所有 revision、op_id、文档路径和快照都在 namespace 内；

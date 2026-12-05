@@ -29,6 +29,10 @@ def test_sensevoice_client_returns_structured_observation(monkeypatch) -> None:
                 "language": "zh",
                 "emotion": "sad",
                 "events": ["Breath"],
+                "speaker_id": "spk-test",
+                "speaker_similarity": 0.81,
+                "speaker_is_new": False,
+                "speaker_retention_days": 7,
             },
         )
 
@@ -47,6 +51,10 @@ def test_sensevoice_client_returns_structured_observation(monkeypatch) -> None:
     assert observation.language == "zh"
     assert observation.emotion == "sad"
     assert observation.events == ("Breath",)
+    assert observation.speaker_id == "spk-test"
+    assert observation.speaker_similarity == 0.81
+    assert observation.speaker_is_new is False
+    assert observation.speaker_retention_days == 7
 
 
 def test_sensevoice_client_falls_back_to_deepseek(monkeypatch) -> None:

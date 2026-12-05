@@ -79,6 +79,13 @@ class SpeechInputConfig(BaseModel):
     service_script: Path | None = None
     model_name: str = "iic/SenseVoiceSmall"
     model_cache_dir: Path = Path("E:/dsharness/models")
+    speaker_enabled: bool = True
+    speaker_model_path: Path = Path(
+        "E:/dsharness/models/wespeaker_zh_cnceleb_resnet34.onnx"
+    )
+    speaker_database_path: Path = Path("data/speakers/profiles.sqlite")
+    speaker_threshold: float = Field(default=0.6, ge=0, le=0.99)
+    speaker_initial_ttl_days: int = Field(default=3, ge=1, le=90)
     language: Literal["auto", "zh", "yue", "en", "ja", "ko", "nospeech"] = "auto"
     device: Literal["cpu", "cuda:0"] = "cpu"
     request_timeout_seconds: float = Field(default=90, ge=5, le=300)
@@ -324,6 +331,10 @@ class AppConfig(BaseModel):
             exist_ok=True,
         )
         self.identity_fusion.database_path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+        self.speech_input.speaker_database_path.parent.mkdir(
             parents=True,
             exist_ok=True,
         )
@@ -578,6 +589,49 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     )
     if model_cache is not None:
         speech_raw["model_cache_dir"] = model_cache
+    for key, environment, default in (
+        (
+            "speaker_model_path",
+            "DSH_SENSEVOICE_SPEAKER_MODEL",
+            "E:/dsharness/models/wespeaker_zh_cnceleb_resnet34.onnx",
+        ),
+        (
+            "speaker_database_path",
+            "DSH_SENSEVOICE_SPEAKER_DB",
+            data_dir / "speakers" / "profiles.sqlite",
+        ),
+    ):
+        resolved = _path(
+            _env_value(
+                environment,
+                dotenv,
+                default=speech_raw.get(key, default),
+            ),
+            base_dir=base_dir,
+        )
+        if resolved is not None:
+            speech_raw[key] = resolved
+    enabled_value = _env_value("DSH_SENSEVOICE_SPEAKER_ENABLED", dotenv)
+    if enabled_value is not None:
+        speech_raw["speaker_enabled"] = enabled_value.strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+    for key, environment in (
+        ("speaker_threshold", "DSH_SENSEVOICE_SPEAKER_THRESHOLD"),
+        ("speaker_initial_ttl_days", "DSH_SENSEVOICE_SPEAKER_INITIAL_TTL_DAYS"),
+    ):
+        _set_if_present(
+            speech_raw,
+            key,
+            _env_value(
+                environment,
+                dotenv,
+                default=speech_raw.get(key),
+            ),
+        )
     _set_if_present(
         speech_raw,
         "language",

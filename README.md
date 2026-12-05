@@ -6,7 +6,7 @@
 ```text
 蓝牙耳机麦克风
   -> Pipecat Smart Turn + 个人停顿画像
-  -> SenseVoice ASR + 情绪/语种/音频事件 + 语义提取
+  -> SenseVoice ASR + 情绪/语种/音频事件 + sherpa-onnx 声纹
   -> 持久 DSH Session
   -> Agent Brain 插件
        三层记忆 / Markdown 知识库 / 受保护自进化
@@ -27,6 +27,8 @@
 - 播放回答时持续监听，可随时开口打断并立即停止 TTS。
 - SenseVoice 负责普通话、粤语、英语、日语和韩语识别，并输出情绪、语种和
   音频事件标签；DeepSeek ASR 保留为失败回退。
+- 同一段 SenseVoice 音频会交给本地 sherpa-onnx 声纹模型，返回 `speaker_id`、
+  声纹相似度和临时档案保留期；未知声纹会自动建立临时档案。
 - ASR 后继续执行语义提取，删除“嗯、呃、口误、重复思考声”，保留粤语、
   否定、数字、日期和不确定语气。
 - DeepSeek TTS 流式播放，支持 `stella` 和 `tide`。
@@ -73,14 +75,16 @@ memory_sync_now
 
 - 现有 `dsh-presence` 的手机到家/离家转换会自动写入设备连接/断开事件。
 - 支持记录手机、平板、手表和耳机等移动设备。
+- 语音服务返回的 `speaker_id` 会切换到独立 DSH Session，并让 Agent Brain 使用
+  `data/agent-brain/users/<speaker_id>/`，避免不同声纹共用长期记忆。
 - 每天夜间批量计算设备与声纹的共同出现、到达时差、离开时差和跨天模式。
 - LLM 只返回 `speaker_id + device_id` 的同一拥有者概率，程序负责平滑和写表。
 - 绑定状态为 `candidate`、`probable`、`confirmed` 或 `rejected`。
 - 一台移动设备只允许一个手动确认的主人；其他候选保留为概率关系。
 - 支持审计、人工确认、拒绝和设备数据删除。
 
-声纹事件目前由语音侧车后续通过 `identity_record_voice_event` 接入；第一版
-插件不保存原始音频或声纹 embedding。
+语音网关会把每次识别到的声纹观察自动写入身份融合数据库；插件本身不保存
+原始音频或声纹 embedding。
 
 ### 多设备记忆
 
@@ -142,6 +146,11 @@ DSH_SENSEVOICE_MODEL_CACHE=E:/dsharness/models
 DSH_SENSEVOICE_LANGUAGE=auto
 DSH_SENSEVOICE_DEVICE=cpu
 DSH_SENSEVOICE_FALLBACK_TO_DEEPSEEK=true
+DSH_SENSEVOICE_SPEAKER_ENABLED=true
+DSH_SENSEVOICE_SPEAKER_MODEL=E:/dsharness/models/wespeaker_zh_cnceleb_resnet34.onnx
+DSH_SENSEVOICE_SPEAKER_DB=data/speakers/profiles.sqlite
+DSH_SENSEVOICE_SPEAKER_THRESHOLD=0.6
+DSH_SENSEVOICE_SPEAKER_INITIAL_TTL_DAYS=3
 ```
 
 情绪只作为辅助上下文传给 DSH，例如 `angry`、`sad`、`happy`、`neutral`，

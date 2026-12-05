@@ -32,7 +32,7 @@ class DshAgentBridge:
         self.config = config
         self.sessions = session_store or SessionStore(config.sessions_path)
         self._harness_factory = harness_factory
-        self._harness: Any | None = None
+        self._harnesses: dict[str, Any] = {}
         self._handles: dict[str, Any] = {}
         self._lock = threading.RLock()
 
@@ -64,8 +64,11 @@ class DshAgentBridge:
             env=environment,
         )
 
-    def _environment(self) -> dict[str, str]:
+    def _environment(self, user_id: str | None = None) -> dict[str, str]:
         environment = dict(os.environ)
+        user_id = user_id or self.config.identity.user_id
+        is_default_user = user_id == self.config.identity.user_id
+        safe_user_id = _safe_identity(user_id)
         path_entries: list[str] = []
         if self.config.dsh.node_dir is not None:
             node_dir = str(self.config.dsh.node_dir)
@@ -76,11 +79,20 @@ class DshAgentBridge:
         current_path = environment.get("PATH", "")
         if path_entries:
             environment["PATH"] = os.pathsep.join((*path_entries, current_path))
-        if self.config.dsh.memory_file is not None:
-            self.config.dsh.memory_file.parent.mkdir(parents=True, exist_ok=True)
-            environment["DSH_MEMORY_FILE_PATH"] = str(self.config.dsh.memory_file)
-        environment["DSH_PHONE_MAC"] = self.config.presence.phone_mac or ""
-        environment["DSH_PHONE_IP"] = self.config.presence.phone_ip or ""
+        memory_file = self.config.dsh.memory_file
+        if memory_file is not None:
+            memory_file.parent.mkdir(parents=True, exist_ok=True)
+            environment["DSH_MEMORY_FILE_PATH"] = str(
+                memory_file
+                if is_default_user
+                else memory_file.parent / f"{safe_user_id}.jsonl"
+            )
+        environment["DSH_PHONE_MAC"] = (
+            (self.config.presence.phone_mac or "") if is_default_user else ""
+        )
+        environment["DSH_PHONE_IP"] = (
+            (self.config.presence.phone_ip or "") if is_default_user else ""
+        )
         environment["DSH_PRESENCE_DB"] = str(self.config.presence.database_path)
         environment["DSH_PRESENCE_PROVIDER"] = self.config.presence.provider
         environment["DSH_PRESENCE_COMMAND"] = json.dumps(
@@ -99,7 +111,9 @@ class DshAgentBridge:
         )
         identity = self.config.identity_fusion
         identity.database_path.parent.mkdir(parents=True, exist_ok=True)
-        environment["DSH_IDENTITY_ENABLED"] = "1" if identity.enabled else "0"
+        environment["DSH_IDENTITY_ENABLED"] = (
+            "1" if identity.enabled and is_default_user else "0"
+        )
         environment["DSH_IDENTITY_DB"] = str(identity.database_path)
         environment["DSH_IDENTITY_TIME_ZONE"] = self.config.dsh.time_zone
         environment["DSH_IDENTITY_REVIEW_HOUR"] = str(identity.review_hour)
@@ -126,11 +140,24 @@ class DshAgentBridge:
         )
         environment["DSH_MEMORY_CLOUD_URL"] = self.config.memory_cloud.url or ""
         environment["DSH_MEMORY_CLOUD_TOKEN"] = self.config.memory_cloud.token or ""
-        environment["DSH_MEMORY_CLOUD_NAMESPACE"] = self.config.memory_cloud.namespace
-        environment["DSH_MEMORY_SYNC_DEVICE_ID"] = self.config.memory_cloud.device_id
-        environment["DSH_MEMORY_SYNC_STATE_DB"] = str(
-            self.config.memory_cloud.state_database_path
+        environment["DSH_MEMORY_CLOUD_NAMESPACE"] = (
+            self.config.memory_cloud.namespace
+            if is_default_user
+            else f"{self.config.memory_cloud.namespace}:{safe_user_id}"
         )
+        environment["DSH_MEMORY_SYNC_DEVICE_ID"] = (
+            self.config.memory_cloud.device_id
+            if is_default_user
+            else f"{self.config.memory_cloud.device_id}:{safe_user_id}"
+        )
+        sync_state_path = (
+            self.config.memory_cloud.state_database_path
+            if is_default_user
+            else self.config.memory_cloud.state_database_path.parent
+            / f"{safe_user_id}.sqlite"
+        )
+        sync_state_path.parent.mkdir(parents=True, exist_ok=True)
+        environment["DSH_MEMORY_SYNC_STATE_DB"] = str(sync_state_path)
         environment["DSH_MEMORY_SYNC_IDLE_MINUTES"] = str(
             self.config.memory_cloud.idle_minutes
         )
@@ -143,10 +170,15 @@ class DshAgentBridge:
         environment["DSH_MEMORY_SYNC_MIN_OBSERVATION_CHARS"] = str(
             self.config.memory_cloud.min_observation_chars
         )
+        brain_dir = (
+            self.config.agent_brain.data_dir
+            if is_default_user
+            else self.config.agent_brain.data_dir / "users" / safe_user_id
+        )
+        if self.config.agent_brain.enabled:
+            brain_dir.mkdir(parents=True, exist_ok=True)
         environment["DSH_AGENT_BRAIN_DIR"] = (
-            str(self.config.agent_brain.data_dir)
-            if self.config.agent_brain.enabled
-            else ""
+            str(brain_dir) if self.config.agent_brain.enabled else ""
         )
         environment["DSH_AGENT_EVOLUTION_ENABLED"] = (
             "1" if self.config.agent_brain.evolution_enabled else "0"
@@ -230,24 +262,31 @@ class DshAgentBridge:
 
     def start(self) -> None:
         with self._lock:
-            if self._harness is None:
-                environment = self._environment()
-                self._preflight_memory_sync(environment)
-                self._harness = self._create_harness(environment)
-                try:
-                    self._harness.start()
-                except Exception as exc:
-                    self._reset_harness_locked()
-                    raise DshRuntimeError(
-                        f"Cannot start DeepSeek Harness: {exc}"
-                    ) from exc
+            self._ensure_harness_locked(self.config.identity.user_id)
 
-    def _reset_harness_locked(self) -> None:
+    def _ensure_harness_locked(self, user_id: str) -> Any:
+        harness = self._harnesses.get(user_id)
+        if harness is not None:
+            return harness
+        environment = self._environment(user_id)
+        self._preflight_memory_sync(environment)
+        harness = self._create_harness(environment)
+        try:
+            harness.start()
+        except Exception as exc:
+            self._reset_harness_locked(user_id)
+            raise DshRuntimeError(
+                f"Cannot start DeepSeek Harness: {exc}"
+            ) from exc
+        self._harnesses[user_id] = harness
+        return harness
+
+    def _reset_harness_locked(self, user_id: str | None = None) -> None:
         """Drop a failed harness so the next turn can resume from Session storage."""
 
-        harness = self._harness
-        self._harness = None
-        self._handles.clear()
+        target = self.config.identity.user_id if user_id is None else user_id
+        harness = self._harnesses.pop(target, None)
+        self._handles.pop(target, None)
         if harness is None:
             return
         try:
@@ -258,13 +297,19 @@ class DshAgentBridge:
     def ask(self, text: str) -> str:
         """Run one real DSH turn and return its final assistant text."""
 
+        return self._ask(text, self.config.identity.user_id)
+
+    def ask_for_speaker(self, text: str, speaker_id: str) -> str:
+        """Run a turn in the registered speaker's isolated DSH Session."""
+
+        return self._ask(text, speaker_id)
+
+    def _ask(self, text: str, user_id: str) -> str:
         prompt = text.strip()
         if not prompt:
             raise DshRuntimeError("Refusing to send an empty prompt to DSH.")
         with self._lock:
-            self.start()
-            assert self._harness is not None
-            user_id = self.config.identity.user_id
+            harness = self._ensure_harness_locked(user_id)
             device_id = self.config.identity.device_id
             handle = self._handles.get(user_id)
             if handle is None:
@@ -278,10 +323,10 @@ class DshAgentBridge:
                         devices=(device_id,),
                     )
                     self.sessions.put(record)
-                    handle = self._harness.start_session(record.session_id)
+                    handle = harness.start_session(record.session_id)
                 else:
                     try:
-                        handle = self._harness.resume_session(record.session_id)
+                        handle = harness.resume_session(record.session_id)
                     except Exception as exc:
                         raise DshRuntimeError(
                             "Could not resume DSH Session "
@@ -296,11 +341,11 @@ class DshAgentBridge:
                     time_zone=self.config.dsh.time_zone,
                 )
             except Exception as exc:
-                self._reset_harness_locked()
+                self._reset_harness_locked(user_id)
                 raise DshRuntimeError(f"DSH turn failed: {exc}") from exc
             response = getattr(result, "final_response", "")
             if not isinstance(response, str) or not response.strip():
-                self._reset_harness_locked()
+                self._reset_harness_locked(user_id)
                 raise DshRuntimeError(
                     "DSH completed without assistant text. Check the runtime log."
                 )
@@ -308,16 +353,19 @@ class DshAgentBridge:
 
     def close(self) -> None:
         with self._lock:
-            harness = self._harness
-            self._harness = None
+            harnesses = list(self._harnesses.values())
+            self._harnesses.clear()
             self._handles.clear()
-            if harness is not None:
+            first_error: Exception | None = None
+            for harness in harnesses:
                 try:
                     harness.close()
-                except Exception as exc:
-                    raise DshRuntimeError(
-                        f"Cannot close DeepSeek Harness cleanly: {exc}"
-                    ) from exc
+                except Exception as exc:  # noqa: BLE001 - close every runtime
+                    first_error = first_error or exc
+            if first_error is not None:
+                raise DshRuntimeError(
+                    f"Cannot close DeepSeek Harness cleanly: {first_error}"
+                ) from first_error
 
     def __enter__(self) -> Self:
         self.start()
@@ -329,3 +377,11 @@ class DshAgentBridge:
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _safe_identity(value: str) -> str:
+    cleaned = "".join(
+        character if character.isalnum() or character in {"-", "_"} else "-"
+        for character in value
+    ).strip("-_")
+    return cleaned[:80] or "unknown"

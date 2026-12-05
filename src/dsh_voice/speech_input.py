@@ -27,6 +27,12 @@ class SpeechObservation:
     language: str | None = None
     emotion: str | None = None
     events: tuple[str, ...] = ()
+    speaker_id: str | None = None
+    speaker_similarity: float | None = None
+    speaker_is_new: bool | None = None
+    speaker_expires_at_ms: int | None = None
+    speaker_retention_days: int | None = None
+    speaker_observations: int | None = None
     raw: dict[str, Any] = field(default_factory=dict, compare=False)
 
     @classmethod
@@ -35,7 +41,12 @@ class SpeechObservation:
 
     @property
     def has_context(self) -> bool:
-        return bool(self.language or self.emotion or self.events)
+        return bool(
+            self.language
+            or self.emotion
+            or self.events
+            or self.speaker_id
+        )
 
     @property
     def emotion_zh(self) -> str | None:
@@ -53,6 +64,12 @@ class SpeechObservation:
                 payload["emotion_zh"] = self.emotion_zh
         if self.events:
             payload["audio_events"] = list(self.events)
+        if self.speaker_id:
+            payload["speaker_id"] = self.speaker_id
+        if self.speaker_similarity is not None:
+            payload["speaker_similarity"] = round(self.speaker_similarity, 3)
+        if self.speaker_is_new is not None:
+            payload["speaker_is_new"] = self.speaker_is_new
         return payload
 
     def agent_prompt(self) -> str:

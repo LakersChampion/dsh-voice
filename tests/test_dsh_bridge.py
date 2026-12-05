@@ -104,6 +104,24 @@ def test_same_process_reuses_handle(tmp_path: Path) -> None:
     bridge.close()
 
 
+def test_speaker_id_uses_an_isolated_harness_and_session(tmp_path: Path) -> None:
+    first = FakeHarness()
+    second = FakeHarness()
+    harnesses = iter([first, second])
+    bridge = DshAgentBridge(
+        _config(tmp_path),
+        harness_factory=lambda _config: next(harnesses),
+    )
+
+    assert bridge.ask_for_speaker("hello", "spk-a") == "answer:hello"
+    assert bridge.ask_for_speaker("world", "spk-b") == "answer:world"
+    assert first.started
+    assert second.started
+    assert first.started_sessions
+    assert second.started_sessions
+    bridge.close()
+
+
 def test_failed_turn_resets_runtime_and_resumes_session(tmp_path: Path) -> None:
     class FailingHandle:
         def run(self, prompt: str, *, time_zone: str):

@@ -85,6 +85,20 @@ class SenseVoiceSpeechClient:
                     for item in events
                     if isinstance(item, str) and item.strip()
                 ),
+                speaker_id=_clean_metadata(payload.get("speaker_id")),
+                speaker_similarity=_optional_float(
+                    payload.get("speaker_similarity")
+                ),
+                speaker_is_new=_optional_bool(payload.get("speaker_is_new")),
+                speaker_expires_at_ms=_optional_int(
+                    payload.get("speaker_expires_at_ms")
+                ),
+                speaker_retention_days=_optional_int(
+                    payload.get("speaker_retention_days")
+                ),
+                speaker_observations=_optional_int(
+                    payload.get("speaker_observations")
+                ),
                 raw=payload,
             )
         except (httpx.HTTPError, ValueError, SpeechInputError) as exc:
@@ -100,6 +114,8 @@ class SenseVoiceSpeechClient:
             "service_url": self.config.service_url,
             "service_ready": healthy,
             "model": self.config.model_name,
+            "speaker_enabled": self.config.speaker_enabled,
+            "speaker_model": str(self.config.speaker_model_path),
             "fallback_to_deepseek": self.config.fallback_to_deepseek,
         }
 
@@ -171,6 +187,19 @@ class SenseVoiceSpeechClient:
                 "--device",
                 self.config.device,
             ]
+            if self.config.speaker_enabled:
+                command.extend(
+                    [
+                        "--speaker-model",
+                        str(self.config.speaker_model_path),
+                        "--speaker-db",
+                        str(self.config.speaker_database_path),
+                        "--speaker-threshold",
+                        str(self.config.speaker_threshold),
+                        "--speaker-initial-ttl-days",
+                        str(self.config.speaker_initial_ttl_days),
+                    ]
+                )
             environment = os.environ.copy()
             environment["MODELSCOPE_CACHE"] = str(self.config.model_cache_dir)
             environment["HF_HOME"] = str(
@@ -221,3 +250,33 @@ def _clean_metadata(value: object) -> str | None:
 def _url_port(url: str) -> int:
     parsed = httpx.URL(url)
     return parsed.port or 8766
+
+
+def _optional_float(value: object) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _optional_int(value: object) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _optional_bool(value: object) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().casefold()
+        if lowered in {"1", "true", "yes", "on"}:
+            return True
+        if lowered in {"0", "false", "no", "off"}:
+            return False
+    return None

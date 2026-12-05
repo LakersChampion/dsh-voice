@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import numpy as np
 
 from dsh_voice.audio import Recording
@@ -86,6 +88,8 @@ class EmotionRecognizer:
             provider="sensevoice",
             language="zh",
             emotion="angry",
+            speaker_id="spk-test",
+            speaker_similarity=0.81,
         )
 
 
@@ -278,9 +282,10 @@ data_dir = "{(tmp_path / "data").as_posix()}"
 """,
         encoding="utf-8",
     )
+    config = load_config(config_path)
     agent = CapturingAgent()
     assistant = VoiceAssistant(
-        load_config(config_path),
+        config,
         recorder=FakeRecorder(),
         recognizer=EmotionRecognizer(),
         agent=agent,
@@ -295,6 +300,13 @@ data_dir = "{(tmp_path / "data").as_posix()}"
     assert "<speech_context>" in agent.prompt
     assert '"emotion": "angry"' in agent.prompt
     assert "我现在有点生气。" in agent.prompt
+    with sqlite3.connect(config.identity_fusion.database_path) as db:
+        rows = db.execute(
+            "SELECT profile_id, session_id, confidence FROM voice_events"
+        ).fetchall()
+    assert len(rows) == 1
+    assert rows[0][0] == "spk-test"
+    assert rows[0][2] == 0.81
 
 
 def test_doubao_tts_is_selected_only_when_usable(tmp_path) -> None:

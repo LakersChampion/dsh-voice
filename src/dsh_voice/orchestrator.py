@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol, Self
@@ -16,6 +17,7 @@ from .deepseek import DeepSeekSpeechClient
 from .doubao_tts import DoubaoSpeechClient
 from .dsh_bridge import DshAgentBridge
 from .errors import AudioDeviceError, NoSpeechError, NoTranscriptError
+from .identity_events import IdentityVoiceEventStore
 from .sensevoice import SenseVoiceSpeechClient
 from .speech_input import SpeechObservation
 from .transcript import TranscriptRefiner
@@ -135,6 +137,11 @@ class VoiceAssistant:
         self.transcript_processor = transcript_processor
         self.agent = agent or DshAgentBridge(config)
         self._closeables.append(self.agent)
+        self._identity_events = IdentityVoiceEventStore(
+            config.identity_fusion.database_path
+        )
+        self._closeables.append(self._identity_events)
+        self._runtime_session_id = f"voice-runtime-{uuid.uuid4().hex}"
         start_agent = getattr(self.agent, "start", None)
         if callable(start_agent):
             start_agent()
@@ -210,6 +217,12 @@ class VoiceAssistant:
                 "Speech context",
                 json.dumps(observation.context_payload(), ensure_ascii=False),
             )
+        if observation.speaker_id:
+            self._identity_events.record_observation(
+                observation.speaker_id,
+                session_id=self._runtime_session_id,
+                confidence=observation.speaker_similarity,
+            )
         if self.turn_detector is not None:
             if self.turn_detector.observe_next_transcript(transcript):
                 logger.info("Speech profile learned from a corrected endpoint")
@@ -227,7 +240,14 @@ class VoiceAssistant:
         logger.info("ASR completed in %.2fs", asr_seconds)
 
         dsh_started = time.monotonic()
-        response = self.agent.ask(observation.agent_prompt())
+        ask_for_speaker = getattr(self.agent, "ask_for_speaker", None)
+        if observation.speaker_id and callable(ask_for_speaker):
+            response = ask_for_speaker(
+                observation.agent_prompt(),
+                speaker_id=observation.speaker_id,
+            )
+        else:
+            response = self.agent.ask(observation.agent_prompt())
         dsh_seconds = time.monotonic() - dsh_started
         logger.info("Assistant response: %s", response)
         self._append_conversation("Assistant", response)
