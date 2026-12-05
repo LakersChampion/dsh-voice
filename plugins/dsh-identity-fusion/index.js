@@ -30,6 +30,23 @@ export function apply(ctx, rawConfig) {
     logger: ctx.logger,
   })
 
+  if (typeof ctx.on === 'function') {
+    ctx.on('dsh-identity/device-event', event => {
+      try {
+        service.recordDeviceEvent({
+          deviceId: String(event.deviceId),
+          eventType: event.eventType,
+          atMs: Number(event.atMs),
+          kind: event.kind ?? 'mobile',
+          source: event.source,
+          metadata: event.metadata ?? {},
+        })
+      } catch (error) {
+        ctx.logger?.warn(`dsh-identity-fusion: device event rejected: ${String(error)}`)
+      }
+    })
+  }
+
   ctx.effect(() => {
     const stop = service.start()
     return () => {

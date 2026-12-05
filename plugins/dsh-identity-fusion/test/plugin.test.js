@@ -8,12 +8,16 @@ import { apply } from '../index.js'
 
 function fakeContext() {
   const tools = []
+  const handlers = new Map()
   let contextDefinition
   let dispose
   const ctx = {
     logger: { info() {}, warn() {} },
     effect(callback) {
       dispose = callback()
+    },
+    on(eventName, handler) {
+      handlers.set(eventName, handler)
     },
     systemPrompt: {
       context(definition) {
@@ -29,6 +33,7 @@ function fakeContext() {
   return {
     ctx,
     tools,
+    handlers,
     context: () => contextDefinition,
     dispose: () => dispose?.(),
   }
@@ -62,6 +67,15 @@ test('registers identity fusion tools and context', async () => {
     assert.equal(result.device.device_id, 'phone-a')
     const status = await fixture.tools[0].execute({}, { signal })
     assert.equal(status.devices, 1)
+    fixture.handlers.get('dsh-identity/device-event')({
+      deviceId: 'phone-b',
+      eventType: 'connected',
+      atMs: Date.now(),
+      source: 'presence:test',
+      metadata: {},
+    })
+    const afterEvent = await fixture.tools[0].execute({}, { signal })
+    assert.equal(afterEvent.devices, 2)
   } finally {
     await fixture.dispose()
     rmSync(root, { recursive: true, force: true })

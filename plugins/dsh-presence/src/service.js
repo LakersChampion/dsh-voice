@@ -36,6 +36,7 @@ export class PresenceService {
     this.pollIntervalMs = options.pollIntervalMs
     this.timeZone = options.timeZone
     this.logger = options.logger
+    this.onTransition = options.onTransition
     this.now = options.now ?? Date.now
     this.timer = undefined
     this.inFlight = undefined
@@ -228,6 +229,7 @@ export class PresenceService {
     this.logger?.info(
       `dsh-presence: ${transition.kind} at ${localDateTime(transition.atMs, this.timeZone)} (${meaning}, ${transition.source})`,
     )
+    this.onTransition?.(transition)
   }
 }
 

@@ -67,6 +67,21 @@ memory_sync_status
 memory_sync_now
 ```
 
+### 移动设备身份融合
+
+`plugins/dsh-identity-fusion` 独立记录移动设备事件和声纹事件：
+
+- 现有 `dsh-presence` 的手机到家/离家转换会自动写入设备连接/断开事件。
+- 支持记录手机、平板、手表和耳机等移动设备。
+- 每天夜间批量计算设备与声纹的共同出现、到达时差、离开时差和跨天模式。
+- LLM 只返回 `speaker_id + device_id` 的同一拥有者概率，程序负责平滑和写表。
+- 绑定状态为 `candidate`、`probable`、`confirmed` 或 `rejected`。
+- 一台移动设备只允许一个手动确认的主人；其他候选保留为概率关系。
+- 支持审计、人工确认、拒绝和设备数据删除。
+
+声纹事件目前由语音侧车后续通过 `identity_record_voice_event` 接入；第一版
+插件不保存原始音频或声纹 embedding。
+
 ### 多设备记忆
 
 所有 Agent 空闲超过 5 分钟后，`dsh-memory-sync` 同步两类数据：

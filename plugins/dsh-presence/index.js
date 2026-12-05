@@ -36,6 +36,23 @@ export function apply(ctx, rawConfig) {
     pollIntervalMs: config.pollIntervalMs,
     timeZone: config.timeZone,
     logger: ctx.logger,
+    onTransition: transition => {
+      if (typeof ctx.emit !== 'function') return
+      ctx.emit('dsh-identity/device-event', {
+        deviceId: config.identity,
+        kind: 'mobile',
+        eventType: transition.kind === 'arrived_home'
+          ? 'connected'
+          : 'disconnected',
+        atMs: transition.atMs,
+        source: `presence:${transition.source}`,
+        metadata: {
+          phone_mac: config.macAddress ?? null,
+          phone_ip: config.ipAddress ?? null,
+          provider: config.provider,
+        },
+      })
+    },
   })
 
   ctx.effect(() => {
