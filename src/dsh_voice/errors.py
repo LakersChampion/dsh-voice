@@ -21,6 +21,10 @@ class DeepSeekApiError(DshVoiceError):
     """DeepSeek ASR or TTS rejected a request."""
 
 
+class SpeechInputError(DshVoiceError):
+    """The selected local speech input provider failed."""
+
+
 class DoubaoApiError(DshVoiceError):
     """Volcengine Doubao TTS rejected a request."""
 

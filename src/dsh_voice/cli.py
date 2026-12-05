@@ -198,6 +198,18 @@ def _doctor(config: AppConfig, *, audio: bool) -> int:
         print("TTS provider: DeepSeek fallback (DOUBAO_API_KEY is empty)")
     else:
         print("TTS provider: DeepSeek")
+    if config.speech_input.provider == "sensevoice":
+        print(
+            "ASR provider:  SenseVoice "
+            f"({config.speech_input.model_name}, {config.speech_input.device})"
+        )
+        print(f"ASR endpoint:  {config.speech_input.service_url}")
+        print(
+            "ASR fallback:  "
+            f"{'DeepSeek' if config.speech_input.fallback_to_deepseek else 'disabled'}"
+        )
+    else:
+        print("ASR provider:  DeepSeek")
     if config.dsh.bin and config.dsh.bin.is_file():
         print(f"DSH launcher: {config.dsh.bin}")
     else:

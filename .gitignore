@@ -2,6 +2,7 @@
 config.toml
 .venv/
 .pipecat-venv/
+.sensevoice-venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/

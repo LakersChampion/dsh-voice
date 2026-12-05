@@ -31,6 +31,7 @@ if (-not (Test-Path -LiteralPath ".pipecat-venv\Scripts\python.exe")) {
     "pipecat-resampler==0.2.0" `
     "fastembed==0.9.1"
 & ".pipecat-venv\Scripts\python.exe" "scripts\preload-pipecat-models.py"
+& (Join-Path $PSScriptRoot "setup-sensevoice.ps1") -PypiIndex $PypiIndex
 
 New-Item -ItemType Directory -Path ".runtime" -Force | Out-Null
 & (Join-Path $NodeDir "npm.cmd") install --prefix ".runtime" `

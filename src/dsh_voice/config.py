@@ -67,6 +67,32 @@ class DoubaoSpeechConfig(BaseModel):
         return self.enabled and bool(self.api_key)
 
 
+class SpeechInputConfig(BaseModel):
+    """ASR provider settings for local SenseVoice or DeepSeek fallback."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["deepseek", "sensevoice"] = "deepseek"
+    service_url: str = "http://127.0.0.1:8766"
+    autostart: bool = True
+    python_executable: Path | None = None
+    service_script: Path | None = None
+    model_name: str = "iic/SenseVoiceSmall"
+    model_cache_dir: Path = Path("E:/dsharness/models")
+    language: Literal["auto", "zh", "yue", "en", "ja", "ko", "nospeech"] = "auto"
+    device: Literal["cpu", "cuda:0"] = "cpu"
+    request_timeout_seconds: float = Field(default=90, ge=5, le=300)
+    fallback_to_deepseek: bool = True
+
+    @field_validator("service_url")
+    @classmethod
+    def _strip_service_url(cls, value: str) -> str:
+        normalized = value.strip().rstrip("/")
+        if not normalized:
+            raise ValueError("speech_input.service_url must not be empty")
+        return normalized
+
+
 class DshConfig(BaseModel):
     """DeepSeek Harness launch and routing settings."""
 
@@ -245,6 +271,7 @@ class AppConfig(BaseModel):
 
     deepseek: DeepSeekConfig = Field(default_factory=DeepSeekConfig)
     doubao_tts: DoubaoSpeechConfig = Field(default_factory=DoubaoSpeechConfig)
+    speech_input: SpeechInputConfig = Field(default_factory=SpeechInputConfig)
     dsh: DshConfig
     identity: IdentityConfig = Field(default_factory=IdentityConfig)
     presence: PresenceConfig = Field(default_factory=PresenceConfig)
@@ -484,6 +511,98 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             default=doubao_raw.get("request_timeout_seconds"),
         ),
     )
+
+    speech_raw = raw.setdefault("speech_input", {})
+    _set_if_present(
+        speech_raw,
+        "provider",
+        _env_value(
+            "DSH_SPEECH_INPUT_PROVIDER",
+            dotenv,
+            default=speech_raw.get("provider"),
+        ),
+    )
+    _set_if_present(
+        speech_raw,
+        "service_url",
+        _env_value(
+            "DSH_SENSEVOICE_SERVICE_URL",
+            dotenv,
+            default=speech_raw.get("service_url"),
+        ),
+    )
+    _set_if_present(
+        speech_raw,
+        "model_name",
+        _env_value(
+            "DSH_SENSEVOICE_MODEL",
+            dotenv,
+            default=speech_raw.get("model_name"),
+        ),
+    )
+    model_cache = _path(
+        _env_value(
+            "DSH_SENSEVOICE_MODEL_CACHE",
+            dotenv,
+            default=speech_raw.get("model_cache_dir", "E:/dsharness/models"),
+        ),
+        base_dir=base_dir,
+    )
+    if model_cache is not None:
+        speech_raw["model_cache_dir"] = model_cache
+    _set_if_present(
+        speech_raw,
+        "language",
+        _env_value(
+            "DSH_SENSEVOICE_LANGUAGE",
+            dotenv,
+            default=speech_raw.get("language"),
+        ),
+    )
+    _set_if_present(
+        speech_raw,
+        "device",
+        _env_value(
+            "DSH_SENSEVOICE_DEVICE",
+            dotenv,
+            default=speech_raw.get("device"),
+        ),
+    )
+    _set_if_present(
+        speech_raw,
+        "request_timeout_seconds",
+        _env_value(
+            "DSH_SENSEVOICE_REQUEST_TIMEOUT_SECONDS",
+            dotenv,
+            default=speech_raw.get("request_timeout_seconds"),
+        ),
+    )
+    for key, environment in (
+        ("autostart", "DSH_SENSEVOICE_AUTOSTART"),
+        ("fallback_to_deepseek", "DSH_SENSEVOICE_FALLBACK_TO_DEEPSEEK"),
+    ):
+        value = _env_value(environment, dotenv)
+        if value is not None:
+            speech_raw[key] = value.strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
+    for key, environment in (
+        ("python_executable", "DSH_SENSEVOICE_PYTHON"),
+        ("service_script", "DSH_SENSEVOICE_SCRIPT"),
+    ):
+        resolved = _path(
+            _env_value(
+                environment,
+                dotenv,
+                default=speech_raw.get(key),
+            ),
+            base_dir=base_dir,
+        )
+        if resolved is not None:
+            speech_raw[key] = resolved
 
     identity_raw = raw.setdefault("identity", {})
     _set_if_present(
@@ -824,6 +943,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     }
     raw["storage"] = {**storage_raw, "data_dir": data_dir}
     raw["doubao_tts"] = doubao_raw
+    raw["speech_input"] = speech_raw
     raw["turn_detection"] = turn_raw
     raw["agent_brain"] = brain_raw
 

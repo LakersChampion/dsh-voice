@@ -7,6 +7,7 @@ from dsh_voice.config import load_config
 from dsh_voice.deepseek import DeepSeekSpeechClient
 from dsh_voice.doubao_tts import DoubaoSpeechClient
 from dsh_voice.orchestrator import VoiceAssistant
+from dsh_voice.speech_input import SpeechObservation
 
 
 class FakeRecorder:
@@ -75,6 +76,29 @@ class SequenceAgent:
 class SequenceTts:
     def tts_segments(self, text: str):
         yield text, iter([b"\x00\x00"])
+
+
+class EmotionRecognizer:
+    def transcribe(self, wav_bytes: bytes) -> SpeechObservation:
+        assert wav_bytes.startswith(b"RIFF")
+        return SpeechObservation(
+            text="我现在有点生气。",
+            provider="sensevoice",
+            language="zh",
+            emotion="angry",
+        )
+
+
+class CapturingAgent:
+    def __init__(self):
+        self.prompt = ""
+
+    def ask(self, text: str) -> str:
+        self.prompt = text
+        return "收到。"
+
+    def close(self):
+        return None
 
 
 class InterruptingRecorder:
@@ -236,6 +260,41 @@ data_dir = "{(tmp_path / "data").as_posix()}"
     )
     assert "第一段回答。" in conversation
     assert "第二段回答还包含更多细节。" in conversation
+
+
+def test_speech_emotion_is_passed_to_agent(tmp_path) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        f"""
+[deepseek]
+api_key = "key"
+
+[dsh]
+home = "{(tmp_path / "dsh").as_posix()}"
+bin = "{(tmp_path / "dsh.cmd").as_posix()}"
+
+[storage]
+data_dir = "{(tmp_path / "data").as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    agent = CapturingAgent()
+    assistant = VoiceAssistant(
+        load_config(config_path),
+        recorder=FakeRecorder(),
+        recognizer=EmotionRecognizer(),
+        agent=agent,
+        speaker=FakeSpeaker(),
+        tts=SequenceTts(),
+    )
+    try:
+        assistant.run_once()
+    finally:
+        assistant.close()
+
+    assert "<speech_context>" in agent.prompt
+    assert '"emotion": "angry"' in agent.prompt
+    assert "我现在有点生气。" in agent.prompt
 
 
 def test_doubao_tts_is_selected_only_when_usable(tmp_path) -> None:

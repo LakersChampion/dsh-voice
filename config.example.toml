@@ -15,6 +15,19 @@ emotion = "auto"
 speech_rate = 0
 request_timeout_seconds = 60
 
+[speech_input]
+provider = "sensevoice"
+service_url = "http://127.0.0.1:8766"
+autostart = true
+python_executable = ".sensevoice-venv/Scripts/python.exe"
+service_script = "services/sensevoice_service.py"
+model_name = "iic/SenseVoiceSmall"
+model_cache_dir = "E:/dsharness/models"
+language = "auto"
+device = "cpu"
+request_timeout_seconds = 90
+fallback_to_deepseek = true
+
 [dsh]
 home = "data/dsh-home"
 bin = ""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -15,6 +16,8 @@ from .deepseek import DeepSeekSpeechClient
 from .doubao_tts import DoubaoSpeechClient
 from .dsh_bridge import DshAgentBridge
 from .errors import AudioDeviceError, NoSpeechError, NoTranscriptError
+from .sensevoice import SenseVoiceSpeechClient
+from .speech_input import SpeechObservation
 from .transcript import TranscriptRefiner
 from .turn_detection import PipecatTurnDetector
 
@@ -22,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class Recognizer(Protocol):
-    def transcribe(self, wav_bytes: bytes) -> str: ...
+    def transcribe(self, wav_bytes: bytes) -> str | SpeechObservation: ...
 
 
 class Agent(Protocol):
@@ -88,7 +91,18 @@ class VoiceAssistant:
         if recognizer is None:
             deepseek_speech = DeepSeekSpeechClient(config.deepseek)
             self._closeables.append(deepseek_speech)
-            recognizer = deepseek_speech
+            if config.speech_input.provider == "sensevoice":
+                recognizer = SenseVoiceSpeechClient(
+                    config.speech_input,
+                    fallback=(
+                        deepseek_speech
+                        if config.speech_input.fallback_to_deepseek
+                        else None
+                    ),
+                )
+                self._closeables.append(recognizer)
+            else:
+                recognizer = deepseek_speech
         if tts is None and config.doubao_tts.usable:
             tts = DoubaoSpeechClient(config.doubao_tts)
             self._closeables.append(tts)
@@ -99,6 +113,16 @@ class VoiceAssistant:
             tts = deepseek_speech
         self.recognizer = recognizer
         self.tts = tts
+        ensure_speech_service = getattr(self.recognizer, "ensure_service", None)
+        if callable(ensure_speech_service):
+            try:
+                if not ensure_speech_service():
+                    logger.warning(
+                        "SenseVoice service is unavailable; DeepSeek ASR fallback "
+                        "will be used for the next turn"
+                    )
+            except Exception as exc:  # noqa: BLE001 - DeepSeek fallback remains available
+                logger.warning("Could not start SenseVoice service: %s", exc)
         if transcript_processor is None:
             if uses_real_speech:
                 transcript_processor = TranscriptRefiner(
@@ -164,10 +188,28 @@ class VoiceAssistant:
             )
             target.write_bytes(wav)
             logger.info("Saved diagnostic recording to %s", target)
-        raw_transcript = self.recognizer.transcribe(wav)
+        recognized = self.recognizer.transcribe(wav)
+        observation = (
+            recognized
+            if isinstance(recognized, SpeechObservation)
+            else SpeechObservation.from_text(str(recognized))
+        )
+        raw_transcript = observation.text
         transcript = self.transcript_processor.process(raw_transcript)
         if not transcript:
             raise NoTranscriptError("No meaningful speech remained after cleanup.")
+        if observation.has_context:
+            logger.info(
+                "Speech context: provider=%s language=%s emotion=%s events=%s",
+                observation.provider,
+                observation.language,
+                observation.emotion,
+                observation.events,
+            )
+            self._append_conversation(
+                "Speech context",
+                json.dumps(observation.context_payload(), ensure_ascii=False),
+            )
         if self.turn_detector is not None:
             if self.turn_detector.observe_next_transcript(transcript):
                 logger.info("Speech profile learned from a corrected endpoint")
@@ -185,7 +227,7 @@ class VoiceAssistant:
         logger.info("ASR completed in %.2fs", asr_seconds)
 
         dsh_started = time.monotonic()
-        response = self.agent.ask(transcript)
+        response = self.agent.ask(observation.agent_prompt())
         dsh_seconds = time.monotonic() - dsh_started
         logger.info("Assistant response: %s", response)
         self._append_conversation("Assistant", response)

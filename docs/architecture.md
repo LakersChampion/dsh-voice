@@ -7,7 +7,9 @@ AudioRecorder
   -> PipecatTurnDetector
        -> /turn: Smart Turn v3.2
        -> speech/profile.sqlite: 个人停顿画像
-  -> DeepSeekSpeechClient.transcribe
+  -> SenseVoiceSpeechClient.transcribe
+       -> emotion / language / audio events
+       -> failure: DeepSeek ASR fallback
   -> TranscriptRefiner
   -> DshAgentBridge
        -> Python DSH SDK

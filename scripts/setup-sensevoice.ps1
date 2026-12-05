@@ -1,0 +1,28 @@
+param(
+    [string]$PypiIndex = "https://mirrors.aliyun.com/pypi/simple"
+)
+
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
+Set-Location $Root
+$Python = ".sensevoice-venv\Scripts\python.exe"
+
+if (-not (Test-Path -LiteralPath $Python)) {
+    if (-not (Test-Path -LiteralPath ".pipecat-venv\Scripts\python.exe")) {
+        throw "Python 3.12 from .pipecat-venv is required to create .sensevoice-venv."
+    }
+    & ".pipecat-venv\Scripts\python.exe" -m venv .sensevoice-venv
+}
+
+& $Python -c "import torch, funasr, kaldi_native_fbank" 2>$null
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "SenseVoice environment already installed."
+    exit 0
+}
+
+& $Python -m pip install --upgrade pip
+& $Python -m pip install --index-url "https://download.pytorch.org/whl/cpu" torch
+& $Python -m pip install --index-url $PypiIndex `
+    "funasr==1.4.14" `
+    "kaldi-native-fbank"
+Write-Host "SenseVoice environment installed."

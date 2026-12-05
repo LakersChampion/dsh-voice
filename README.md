@@ -6,7 +6,7 @@
 ```text
 蓝牙耳机麦克风
   -> Pipecat Smart Turn + 个人停顿画像
-  -> DeepSeek ASR + 语义提取
+  -> SenseVoice ASR + 情绪/语种/音频事件 + 语义提取
   -> 持久 DSH Session
   -> Agent Brain 插件
        三层记忆 / Markdown 知识库 / 受保护自进化
@@ -25,7 +25,9 @@
 - 固定静音时间只作为 fallback；连续停顿会结合用户历史自我调整。
 - 用户下一句说“等一下、还没说完、我是说”时，会提高该用户的句尾阈值和等待时间。
 - 播放回答时持续监听，可随时开口打断并立即停止 TTS。
-- DeepSeek ASR 后执行语义提取，删除“嗯、呃、口误、重复思考声”，保留粤语、
+- SenseVoice 负责普通话、粤语、英语、日语和韩语识别，并输出情绪、语种和
+  音频事件标签；DeepSeek ASR 保留为失败回退。
+- ASR 后继续执行语义提取，删除“嗯、呃、口误、重复思考声”，保留粤语、
   否定、数字、日期和不确定语气。
 - DeepSeek TTS 流式播放，支持 `stella` 和 `tide`。
 - 可选豆包 `seed-tts-2.0`：官方 2.0 音色、语速和自然语言语气控制。
@@ -95,6 +97,7 @@ cd E:\dsharness\软件\dsh-voice
 
 - Python 主环境 `.venv`
 - Pipecat/FastEmbed 独立环境 `.pipecat-venv`
+- SenseVoice/FunASR 独立环境 `.sensevoice-venv`
 - DSH npm 运行时 `.runtime`
 - SDK Profile 中的 `dsh-presence`、`dsh-memory-sync`、`dsh-agent-brain`
 - Smart Turn 和中文向量模型缓存
@@ -110,6 +113,23 @@ DEEPSEEK_CHAT_BASE_URL=https://api.deepseek.com/anthropic
 DEEPSEEK_MODEL=deepseek-flash
 DSH_AGENT_BRAIN_DIR=data/agent-brain
 ```
+
+默认语音输入使用本机 SenseVoice；模型缓存放在纯英文路径，避免 Windows
+SentencePiece 读取中文路径失败：
+
+```dotenv
+DSH_SPEECH_INPUT_PROVIDER=sensevoice
+DSH_SENSEVOICE_SERVICE_URL=http://127.0.0.1:8766
+DSH_SENSEVOICE_MODEL=iic/SenseVoiceSmall
+DSH_SENSEVOICE_MODEL_CACHE=E:/dsharness/models
+DSH_SENSEVOICE_LANGUAGE=auto
+DSH_SENSEVOICE_DEVICE=cpu
+DSH_SENSEVOICE_FALLBACK_TO_DEEPSEEK=true
+```
+
+情绪只作为辅助上下文传给 DSH，例如 `angry`、`sad`、`happy`、`neutral`，
+不会被当成事实或安全认证。音频事件包括掌声、笑声、哭声、咳嗽、背景音乐等。
+SenseVoice 服务未启动或识别失败时，下一轮自动回退 DeepSeek ASR。
 
 豆包 TTS 配置和官方文档见 [豆包 TTS 配置](docs/doubao-tts.md)。
 
@@ -240,6 +260,8 @@ data/
   蓝牙设备层。
 - 云端 namespace 已支持多用户隔离；本地把同一用户路由到固定持久 DSH Session。
 - Windows HFP 麦克风通常是 8 kHz，播放会按设备能力重采样。
+- SenseVoice 情绪标签是模型判断，不等同于用户真实心理状态；短句、噪声和
+  蓝牙麦克风会降低识别可靠性。
 - 云端无法直接观察家庭 Wi-Fi，生产部署需要家里常驻探测节点或路由器命令 Provider。
 - 不要把未加认证的 Pipecat 服务或 DSH Preview 端口直接暴露到公网。
 - 登录自启动依赖 Windows 登录会话；电脑重启后需要登录一次，之后 watchdog 会

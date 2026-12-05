@@ -1,0 +1,64 @@
+"""Structured speech input metadata shared by ASR providers."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+EMOTION_LABELS_ZH = {
+    "happy": "开心",
+    "sad": "难过",
+    "angry": "生气",
+    "neutral": "中性",
+    "fearful": "害怕",
+    "disgusted": "厌恶",
+    "surprised": "惊讶",
+    "unknown": "不确定",
+}
+
+
+@dataclass(frozen=True)
+class SpeechObservation:
+    """One ASR result plus optional paralinguistic context."""
+
+    text: str
+    provider: str = "deepseek"
+    language: str | None = None
+    emotion: str | None = None
+    events: tuple[str, ...] = ()
+    raw: dict[str, Any] = field(default_factory=dict, compare=False)
+
+    @classmethod
+    def from_text(cls, text: str, *, provider: str = "deepseek") -> SpeechObservation:
+        return cls(text=text.strip(), provider=provider)
+
+    @property
+    def has_context(self) -> bool:
+        return bool(self.language or self.emotion or self.events)
+
+    @property
+    def emotion_zh(self) -> str | None:
+        if not self.emotion:
+            return None
+        return EMOTION_LABELS_ZH.get(self.emotion.casefold())
+
+    def context_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if self.language:
+            payload["language"] = self.language
+        if self.emotion:
+            payload["emotion"] = self.emotion
+            if self.emotion_zh:
+                payload["emotion_zh"] = self.emotion_zh
+        if self.events:
+            payload["audio_events"] = list(self.events)
+        return payload
+
+    def agent_prompt(self) -> str:
+        """Add non-authoritative emotion context without changing the transcript."""
+
+        if not self.has_context:
+            return self.text
+        context = json.dumps(self.context_payload(), ensure_ascii=False)
+        return f"<speech_context>{context}</speech_context>\n\n{self.text}"
