@@ -21,16 +21,32 @@ if ! command -v node >/dev/null 2>&1 || [[ "$(node -p 'process.versions.node' 2>
   fi
   export PATH="$NODE_DIR/bin:$PATH"
 fi
+export PATH="$NODE_DIR/bin:$PATH"
 
 if [[ ! -x ".venv/bin/python" ]]; then
   python3 -m venv .venv
 fi
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -e ".[esp32]"
+.venv/bin/python -m pip install --no-build-isolation --no-deps -e "./compat/runtime-bin-shim"
+.venv/bin/python -m pip install --no-build-isolation --no-deps -e "./cloud/memory-cloud"
+
+DSH_SDK_PATH="${DSH_SDK_PATH:-$HOME/deepseek-harness/python/sdk}"
+if [[ -d "$DSH_SDK_PATH" ]]; then
+  .venv/bin/python -m pip install --no-build-isolation --no-deps -e "$DSH_SDK_PATH"
+else
+  echo "Warning: DSH SDK source not found at $DSH_SDK_PATH" >&2
+  echo "Set DSH_SDK_PATH to the deepseek-harness/python/sdk directory." >&2
+fi
 
 npm install --prefix .runtime \
   "@deepseek-ai/dsh@0.2.3-alpha.3" \
   "@modelcontextprotocol/server-memory@2026.7.4"
+
+if [[ ! -x "$ROOT/.tools/pnpm/bin/pnpm" ]]; then
+  npm install --global --prefix "$ROOT/.tools/pnpm" pnpm@10.12.1
+fi
+export PATH="$ROOT/.tools/pnpm/bin:$PATH"
 
 if [[ ! -x ".sensevoice-venv/bin/python" ]]; then
   python3 -m venv .sensevoice-venv
@@ -57,6 +73,23 @@ fi
 if [[ ! -f config.toml ]]; then
   cp config.linux.example.toml config.toml
 fi
+
+export DSH_HOME="$ROOT/data/dsh-home"
+DSH_JS="$ROOT/.runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+ensure_bundle() {
+  local name="$1"
+  local path="$2"
+  local manifest="$DSH_HOME/profiles/sdk/package.json"
+  if [[ -f "$manifest" ]] && grep -Fq "\"$name\"" "$manifest"; then
+    return 0
+  fi
+  node "$DSH_JS" plugin --profile sdk add "file:$path"
+}
+
+ensure_bundle "@dsh-voice/dsh-presence" "$ROOT/plugins/dsh-presence"
+ensure_bundle "@dsh-voice/dsh-memory-sync" "$ROOT/plugins/dsh-memory-sync"
+ensure_bundle "@dsh-voice/dsh-agent-brain" "$ROOT/plugins/dsh-agent-brain"
+ensure_bundle "@dsh-voice/dsh-identity-fusion" "$ROOT/plugins/dsh-identity-fusion"
 
 echo "Linux setup complete."
 echo "Edit .env and set DEEPSEEK_API_KEY, DOUBAO_API_KEY if used, and DSH_ESP32_TOKEN."

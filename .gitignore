@@ -1,4 +1,6 @@
 .env
+.cloud.env
+.device.token
 config.toml
 .venv/
 .pipecat-venv/

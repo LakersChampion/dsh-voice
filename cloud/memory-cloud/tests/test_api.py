@@ -253,6 +253,26 @@ def test_wrong_namespace_token_is_rejected(tmp_path: Path) -> None:
     assert response.status_code == 401
 
 
+def test_token_can_access_owner_child_namespace(tmp_path: Path) -> None:
+    client = TestClient(_app(tmp_path))
+    _, token = _device(client, "desktop")
+    child = "user-one:spk-speaker-a"
+
+    response = client.post(
+        f"/v1/namespaces/{child}/sync",
+        headers=_headers(token),
+        json={"base_revision": 0, "ops": []},
+    )
+
+    assert response.status_code == 200
+    snapshot = client.get(
+        f"/v1/namespaces/{child}/snapshot",
+        headers=_headers(token),
+    )
+    assert snapshot.status_code == 200
+    assert snapshot.json()["revision"] == 0
+
+
 def test_document_sync_merges_independent_edits_without_losing_lines(
     tmp_path: Path,
 ) -> None:

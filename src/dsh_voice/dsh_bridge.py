@@ -71,14 +71,17 @@ class DshAgentBridge:
         safe_user_id = _safe_identity(user_id)
         path_entries: list[str] = []
         if self.config.dsh.node_dir is not None:
-            node_dir = str(self.config.dsh.node_dir)
-            path_entries.append(node_dir)
-            environment["DSH_NODE_DIR"] = node_dir
+            node_dir = self.config.dsh.node_dir
+            path_entries.append(str(_node_bin_directory(node_dir)))
+            environment["DSH_NODE_DIR"] = str(node_dir)
         if self.config.dsh.bin is not None:
             path_entries.insert(0, str(self.config.dsh.bin.parent))
         current_path = environment.get("PATH", "")
         if path_entries:
             environment["PATH"] = os.pathsep.join((*path_entries, current_path))
+        # The parent shell may export its own DSH_HOME; every child runtime and
+        # plugin keeps using the gateway's home so the @dsh-voice bundles load.
+        environment["DSH_HOME"] = str(self.config.dsh.home)
         memory_file = self.config.dsh.memory_file
         if memory_file is not None:
             memory_file.parent.mkdir(parents=True, exist_ok=True)
@@ -226,11 +229,7 @@ class DshAgentBridge:
                 raise DshRuntimeError(message)
             logger.warning(message)
             return
-        node = (
-            self.config.dsh.node_dir / "node.exe"
-            if self.config.dsh.node_dir is not None
-            else Path("node")
-        )
+        node = _node_executable(self.config.dsh.node_dir)
         try:
             result = subprocess.run(
                 [str(node), str(cli), "--once", "--apply"],
@@ -385,3 +384,23 @@ def _safe_identity(value: str) -> str:
         for character in value
     ).strip("-_")
     return cleaned[:80] or "unknown"
+
+
+def _node_bin_directory(node_dir: Path) -> Path:
+    """Return the directory that contains the platform's node executable."""
+
+    bin_dir = node_dir / "bin"
+    if (bin_dir / "node").is_file() or (bin_dir / "node.exe").is_file():
+        return bin_dir
+    return node_dir
+
+
+def _node_executable(node_dir: Path | None) -> Path:
+    if node_dir is None:
+        return Path("node")
+    bin_dir = _node_bin_directory(node_dir)
+    for name in ("node.exe", "node"):
+        candidate = bin_dir / name
+        if candidate.is_file():
+            return candidate
+    return bin_dir / ("node.exe" if os.name == "nt" else "node")

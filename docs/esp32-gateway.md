@@ -62,6 +62,8 @@ ESP32 需要：
 
 ```bash
 bash scripts/setup-linux.sh
+bash scripts/setup-linux-db.sh
+bash scripts/configure-linux-cloud-client.sh
 ```
 
 安装脚本会准备：
@@ -69,9 +71,16 @@ bash scripts/setup-linux.sh
 - Python 3 虚拟环境
 - Node 24.22.3
 - DSH npm runtime
+- pnpm 和四个本地 DSH profile bundle
+- DSH Python SDK 与本地 compatibility shim
 - SenseVoice/FunASR 环境
 - sherpa-onnx 声纹模型
+- PostgreSQL 16、`memory-cloud` Python 依赖
 - Linux 配置模板
+
+`setup-linux-db.sh` 会创建 `memory_cloud` 数据库和随机生成的数据库/管理密钥；
+`configure-linux-cloud-client.sh` 会把设备 token 写回 `.env`。不要把 `.env`、
+`.cloud.env`、`.device.token` 提交到 Git。
 
 然后编辑 `.env`：
 
@@ -81,14 +90,27 @@ DOUBAO_API_KEY=...          # 可选，使用豆包 TTS 时填写
 DSH_ESP32_TOKEN=生成一个长随机字符串
 ```
 
-启动：
+启动完整 Linux 栈（PostgreSQL、memory-cloud、SenseVoice、DSH、ESP32 gateway）：
 
 ```bash
-bash scripts/run-esp32-gateway.sh
+bash scripts/run-linux-stack.sh
 ```
 
-默认监听 `0.0.0.0:8780`，实际设备建议只开放局域网端口，或者通过 Caddy/Nginx
+默认监听 `0.0.0.0:8780`。WSL 部署时，Windows 侧可用
+`scripts/install-portproxy.ps1` 把局域网 `192.168.1.100:8780` 转发到
+WSL 的 `127.0.0.1:8780`，并可用 `scripts/install-linux-startup.ps1`
+安装登录自启动。实际设备建议只开放局域网端口，或者通过 Caddy/Nginx
 提供 HTTPS 后再暴露到公网。
+
+验证：
+
+```bash
+curl http://127.0.0.1:8780/health
+curl http://192.168.1.100:8780/health
+```
+
+从 ESP32 发起时，`Host` 使用 Windows 电脑的局域网地址，不要使用
+`127.0.0.1`。
 
 ## ESP32 固件
 

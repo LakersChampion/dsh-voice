@@ -61,6 +61,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             session.close()
 
+    def ensure_namespace(db: Session, namespace_id: str) -> Namespace:
+        namespace = db.get(Namespace, namespace_id)
+        if namespace is None:
+            namespace = Namespace(id=namespace_id, revision=0)
+            db.add(namespace)
+            db.commit()
+        return namespace
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -124,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         authorization: str | None = Header(default=None),
     ) -> SyncResponse:
         device = authenticate_device(db, namespace, authorization)
+        ensure_namespace(db, device.namespace_id)
         try:
             result = apply_sync(
                 db,
@@ -172,6 +181,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         authorization: str | None = Header(default=None),
     ) -> DocumentSyncResponse:
         device = authenticate_device(db, namespace, authorization)
+        ensure_namespace(db, device.namespace_id)
         try:
             result = apply_document_sync(
                 db,

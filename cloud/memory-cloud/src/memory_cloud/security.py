@@ -51,17 +51,29 @@ def authenticate_device(
     namespace: str,
     authorization: str | None,
 ) -> AuthenticatedDevice:
-    """Authenticate one device token for the addressed namespace."""
+    """Authenticate a token for a namespace or one of its hierarchical children.
+
+    A namespace token is scoped to its owning namespace, but may access
+    descendants such as ``local-user:spk-...``. This lets one home token cover
+    the owner's isolated speaker memories without sharing a token across
+    different homes.
+    """
 
     token = bearer_token(authorization)
     device = db.scalar(
         select(Device).where(
-            Device.namespace_id == namespace,
             Device.token_hash == hash_token(token),
             Device.revoked.is_(False),
         )
     )
     if device is None:
+        raise HTTPException(status_code=401, detail="Unknown or revoked device token")
+    root_namespace = device.namespace_id
+    is_descendant = namespace.startswith(f"{root_namespace}:") and (
+        len(namespace) > len(root_namespace) + 1
+    )
+    if namespace != root_namespace and not is_descendant:
+        # Keep the response indistinguishable from an unknown token.
         raise HTTPException(status_code=401, detail="Unknown or revoked device token")
     device.last_seen_at = utc_now().astimezone(UTC)
     return AuthenticatedDevice(namespace_id=namespace, device_id=device.id)

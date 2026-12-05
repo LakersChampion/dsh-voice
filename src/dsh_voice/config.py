@@ -123,6 +123,10 @@ class IdentityConfig(BaseModel):
 
     user_id: str = Field(default="local-user", min_length=1, max_length=128)
     device_id: str = Field(default="aigo-t60", min_length=1, max_length=128)
+    # Route each recognised voiceprint to its own DSH session and Agent Brain
+    # directory. Useful for several people on one device; for a single owner it
+    # hides the existing long-term memory behind an empty per-speaker profile.
+    speaker_routing: bool = True
 
 
 class PresenceConfig(BaseModel):
@@ -376,13 +380,18 @@ def _env_value(
     return os.environ.get(key, dotenv.get(key, default))
 
 
-def _path(value: str | Path | None, *, base_dir: Path) -> Path | None:
+def _path(
+    value: str | Path | None,
+    *,
+    base_dir: Path,
+    resolve_symlinks: bool = True,
+) -> Path | None:
     if value is None or str(value).strip() == "":
         return None
     path = Path(value).expanduser()
     if not path.is_absolute():
         path = base_dir / path
-    return path.resolve()
+    return path.resolve() if resolve_symlinks else path.absolute()
 
 
 def _set_if_present(
@@ -430,14 +439,18 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     assert data_dir is not None
 
     dsh_raw = raw.setdefault("dsh", {})
-    dsh_home = _path(
-        _env_value(
-            "DSH_HOME",
-            dotenv,
-            default=dsh_raw.get("home", data_dir / "dsh-home"),
-        ),
-        base_dir=base_dir,
-    )
+    # DSH_HOME is also the DeepSeek Harness variable. When the gateway is
+    # started from a shell that exports it, honouring it would silently point
+    # the gateway at the harness home and hide every @dsh-voice plugin.
+    # Precedence: DSH_VOICE_HOME > config.toml > legacy DSH_HOME.
+    home_value = os.environ.get("DSH_VOICE_HOME") or dotenv.get("DSH_VOICE_HOME")
+    if not home_value:
+        home_value = dsh_raw.get("home")
+    if not home_value:
+        home_value = os.environ.get("DSH_HOME") or dotenv.get("DSH_HOME")
+    if not home_value:
+        home_value = data_dir / "dsh-home"
+    dsh_home = _path(home_value, base_dir=base_dir)
     assert dsh_home is not None
     dsh_bin = _path(
         _env_value("DSH_BIN", dotenv, default=dsh_raw.get("bin")),
@@ -682,6 +695,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
                 default=speech_raw.get(key),
             ),
             base_dir=base_dir,
+            resolve_symlinks=key != "python_executable",
         )
         if resolved is not None:
             speech_raw[key] = resolved
@@ -705,6 +719,14 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             default=identity_raw.get("device_id"),
         ),
     )
+    speaker_routing = _env_value("DSH_VOICE_SPEAKER_ROUTING", dotenv)
+    if speaker_routing is not None:
+        identity_raw["speaker_routing"] = str(speaker_routing).strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
 
     presence_raw = raw.setdefault("presence", {})
     _set_if_present(
@@ -935,6 +957,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
                 default=turn_raw.get(key),
             ),
             base_dir=base_dir,
+            resolve_symlinks=key != "python_executable",
         )
         if resolved is not None:
             turn_raw[key] = resolved
