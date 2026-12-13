@@ -82,7 +82,7 @@ def render_companion_html() -> str:
   <div id="controls">
     <button id="btnTalk" class="primary" onclick="toggleTalk()">🎤 说话</button>
     <button id="btnCam" onclick="takePhoto()">📷 拍照</button>
-    <button id="btnConn" class="primary" onclick="connect()">连接</button>
+    <button id="btnConn" class="primary" onclick="toggleConnect()">连接</button>
   </div>
 
   <div id="toast" class="toast"></div>
@@ -159,8 +159,10 @@ function playPcm(buf) {
     if (!sources.length) face.classList.remove('talk'); };
 }
 
-async function connect() {
-  if (ws && ws.readyState === 1) { ws.close(); return; }
+async function connect(force) {
+  // Idempotent: never open a second socket while one is CONNECTING or OPEN.
+  if (!force && ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+  if (ws) { try { ws._manualClose = true; ws.close(); } catch (e) {} ws = null; }
   ensureAudio();
   const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const params = new URLSearchParams({ 'device-id': 'android-' + CLIENT_ID.slice(0, 8),
@@ -205,7 +207,28 @@ async function connect() {
     document.getElementById('connDot').classList.remove('on');
     document.getElementById('connText').textContent = '未连接';
     setFace('neutral'); stopTalk();
+    // Auto-reconnect while the tab stays visible.
+    if (document.visibilityState === 'visible' && !ws._manualClose) {
+      clearTimeout(window._reconn);
+      window._reconn = setTimeout(() => { if (!(ws && ws.readyState === 1)) connect(); }, 2500);
+    }
   };
+
+  ws.onerror = () => { toast('连接失败，检查网关是否在线'); };
+}
+
+// Explicit user toggle for the 连接/断开 button.
+function toggleConnect() {
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) {
+    try { ws._manualClose = true; ws.close(); } catch (e) {}
+    ws = null;
+    document.getElementById('btnConn').textContent = '连接';
+    document.getElementById('connDot').classList.remove('on');
+    document.getElementById('connText').textContent = '未连接';
+    setFace('neutral'); stopTalk();
+    return;
+  }
+  connect(true);
 }
 
 // ---- Reverse MCP served by the phone itself -------------------------------
@@ -252,7 +275,10 @@ async function onMcp(rpc) {
       const blob = await capture();
       const ext = ((p._meta||{})['io.modelcontextprotocol/clientCapabilities']||{})
         .extensions?.['me.xiaozhi/vision'] || {};
-      const url = ext.url || (location.origin + '/xiaozhi/vision/explain');
+      // Always stay same-origin: a cross-origin vision URL (e.g. 127.0.0.1 vs localhost)
+      // is blocked by CORS and would surface as a bare "Failed to fetch".
+      const sameOrigin = location.origin + '/xiaozhi/vision/explain';
+      const url = (ext.url && ext.url.startsWith(location.origin)) ? ext.url : sameOrigin;
       const fd = new FormData();
       fd.append('question', p.arguments?.question || '画面里有什么？');
       fd.append('file', blob, 'phone.jpg');
@@ -369,6 +395,11 @@ if (navigator.getBattery) {
 }
 
 setFace('neutral');
+// Desk companion should come online on its own.
+if (TOKEN) setTimeout(() => connect(), 300);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !(ws && ws.readyState === 1)) connect();
+});
 </script>
 </body>
 </html>
