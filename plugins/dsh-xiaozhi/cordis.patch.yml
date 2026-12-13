@@ -1,0 +1,9 @@
+- insert:
+    - id: dsh-xiaozhi
+      name: '@dsh-voice/dsh-xiaozhi'
+      disabled: !!js "process.env.DSH_XIAOZHI_ENABLED === '0'"
+      config:
+        gatewayUrl: !!js "process.env.DSH_XIAOZHI_GATEWAY_URL ?? 'http://127.0.0.1:8780'"
+        token: !!js "process.env.DSH_ESP32_TOKEN ?? ''"
+        pollSeconds: !!js "Number(process.env.DSH_XIAOZHI_POLL_SECONDS ?? 20)"
+        timeoutMs: !!js "Number(process.env.DSH_XIAOZHI_TIMEOUT_MS ?? 20000)"

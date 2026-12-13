@@ -8,7 +8,7 @@ if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
   sudo apt-get install -y \
     python3 python3-venv python3-pip \
-    build-essential curl ca-certificates libportaudio2
+    build-essential curl ca-certificates libportaudio2 libopus0
 fi
 
 NODE_VERSION="v24.22.3"
@@ -90,6 +90,7 @@ ensure_bundle "@dsh-voice/dsh-presence" "$ROOT/plugins/dsh-presence"
 ensure_bundle "@dsh-voice/dsh-memory-sync" "$ROOT/plugins/dsh-memory-sync"
 ensure_bundle "@dsh-voice/dsh-agent-brain" "$ROOT/plugins/dsh-agent-brain"
 ensure_bundle "@dsh-voice/dsh-identity-fusion" "$ROOT/plugins/dsh-identity-fusion"
+ensure_bundle "@dsh-voice/dsh-xiaozhi" "$ROOT/plugins/dsh-xiaozhi"
 
 echo "Linux setup complete."
 echo "Edit .env and set DEEPSEEK_API_KEY, DOUBAO_API_KEY if used, and DSH_ESP32_TOKEN."

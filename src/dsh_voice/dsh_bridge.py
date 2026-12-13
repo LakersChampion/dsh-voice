@@ -223,6 +223,12 @@ class DshAgentBridge:
         )
         environment["DEEPSEEK_CHAT_BASE_URL"] = self.config.deepseek.chat_base_url
         environment["DEEPSEEK_MODEL"] = self.config.deepseek.model
+        environment.setdefault("DSH_XIAOZHI_ENABLED", "1")
+        port = environment.get("DSH_ESP32_PORT", "8780").strip() or "8780"
+        environment.setdefault(
+            "DSH_XIAOZHI_GATEWAY_URL",
+            f"http://127.0.0.1:{port}",
+        )
         return environment
 
     def _preflight_memory_sync(self, environment: dict[str, str]) -> None:

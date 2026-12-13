@@ -1,7 +1,11 @@
 $ErrorActionPreference = "Stop"
 
 $listenPort = 8780
-$connectAddress = "127.0.0.1"
+$wslIp = ((wsl.exe -d Ubuntu-24.04 -e hostname -I) -split '\s+' | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1)
+if (-not $wslIp) {
+    throw "Could not determine WSL Ubuntu-24.04 IPv4 address."
+}
+$connectAddress = $wslIp
 $connectPort = 8780
 
 # Keep the LAN-facing port stable even when WSL networking is in NAT mode.

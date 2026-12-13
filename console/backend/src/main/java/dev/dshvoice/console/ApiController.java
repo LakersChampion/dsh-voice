@@ -48,6 +48,8 @@ public class ApiController {
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofMillis(900))
             .build();
+    private volatile String cachedWslGatewayBase = null;
+    private volatile long cachedWslAtMs = 0;
 
     public ApiController(Store store, EvolutionService evolution, ObjectMapper objectMapper) {
         this.store = store;
@@ -223,6 +225,55 @@ public class ApiController {
         payload.put("devices", devices);
         payload.put("events", events);
         payload.put("online", new ArrayList<>(online.values()));
+        return payload;
+    }
+
+    @GetMapping("/xiaozhi")
+    public Map<String, Object> xiaozhi() {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        String defaultBase = "http://127.0.0.1:8780";
+        payload.put("simulatorUrl", defaultBase + "/xiaozhi/simulator");
+        payload.put("otaUrl", defaultBase + "/xiaozhi/ota/");
+        payload.put("gatewayUp", false);
+        String token = readGatewayToken();
+        for (String base : gatewayBases()) {
+            try {
+                HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base + "/v1/xiaozhi/devices"))
+                        .timeout(Duration.ofMillis(1200))
+                        .GET();
+                if (!token.isEmpty()) {
+                    builder.header("Authorization", "Bearer " + token);
+                }
+                HttpResponse<String> resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    Map<String, Object> live = objectMapper.readValue(
+                            resp.body(),
+                            new TypeReference<LinkedHashMap<String, Object>>() { });
+                    payload.putAll(live);
+                    payload.put("gatewayUp", true);
+                    payload.put("simulatorUrl", base + "/xiaozhi/simulator");
+                    payload.put("otaUrl", base + "/xiaozhi/ota/");
+                    return payload;
+                }
+            } catch (IOException | InterruptedException ignored) {
+                if (ignored instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        Path dbPath = store.dataDir().resolve("xiaozhi").resolve("devices.sqlite");
+        List<Map<String, Object>> stored = Db.query(
+                dbPath,
+                """
+                SELECT device_id, label, room, board_type, firmware_version, ip, ssid, rssi,
+                       approved, activation_code, mcp_version, last_emotion, last_speaker_id,
+                       first_seen_ms, last_seen_ms
+                FROM xiaozhi_devices ORDER BY last_seen_ms DESC
+                """);
+        payload.put("online_count", 0);
+        payload.put("total_count", stored.size());
+        payload.put("devices", stored);
         return payload;
     }
 
@@ -499,29 +550,97 @@ public class ApiController {
     }
 
     private Map<String, Object> probe(Service service) {
-        long started = System.nanoTime();
+        List<String> candidates = service.key().equals("gateway")
+                ? gatewayBases()
+                : List.of(service.base());
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("key", service.key());
         row.put("label", service.label());
         row.put("url", service.base());
-        try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(service.base() + "/health"))
-                    .timeout(Duration.ofMillis(1200))
-                    .GET()
-                    .build();
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            row.put("up", response.statusCode() == 200);
-            row.put("status", response.statusCode());
-            row.put("latencyMs", (System.nanoTime() - started) / 1_000_000);
-            String body = response.body();
-            row.put("detail", body != null && body.length() > 400 ? body.substring(0, 400) : body);
-        } catch (Exception failed) {
-            row.put("up", false);
-            row.put("status", null);
-            row.put("latencyMs", null);
-            row.put("detail", failed.getClass().getSimpleName());
+        Exception lastError = null;
+        for (String base : candidates) {
+            long started = System.nanoTime();
+            try {
+                HttpRequest request = HttpRequest.newBuilder(URI.create(base + "/health"))
+                        .timeout(Duration.ofMillis(1200))
+                        .GET()
+                        .build();
+                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() == 200) {
+                    row.put("url", base);
+                    row.put("up", true);
+                    row.put("status", response.statusCode());
+                    row.put("latencyMs", (System.nanoTime() - started) / 1_000_000);
+                    String body = response.body();
+                    row.put("detail", body != null && body.length() > 400 ? body.substring(0, 400) : body);
+                    return row;
+                }
+            } catch (Exception failed) {
+                lastError = failed;
+            }
         }
+        row.put("up", false);
+        row.put("status", null);
+        row.put("latencyMs", null);
+        row.put("detail", lastError != null ? lastError.getClass().getSimpleName() : "Unreachable");
         return row;
+    }
+
+    private List<String> gatewayBases() {
+        List<String> bases = new ArrayList<>();
+        bases.add("http://127.0.0.1:8780");
+        String wsl = resolveWslGatewayBase();
+        if (wsl != null && !bases.contains(wsl)) {
+            bases.add(wsl);
+        }
+        return bases;
+    }
+
+    private String resolveWslGatewayBase() {
+        long now = System.currentTimeMillis();
+        if (cachedWslGatewayBase != null && now - cachedWslAtMs < 60_000) {
+            return cachedWslGatewayBase;
+        }
+        try {
+            Process proc = new ProcessBuilder("wsl.exe", "-d", "Ubuntu-24.04", "-e", "hostname", "-I")
+                    .redirectErrorStream(true)
+                    .start();
+            String out = new String(proc.getInputStream().readAllBytes()).trim();
+            proc.waitFor();
+            for (String part : out.split("\\s+")) {
+                if (part.matches("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) {
+                    cachedWslGatewayBase = "http://" + part + ":8780";
+                    cachedWslAtMs = now;
+                    return cachedWslGatewayBase;
+                }
+            }
+        } catch (Exception ignored) {
+            // Non-WSL host; ignore.
+        }
+        cachedWslAtMs = now;
+        return cachedWslGatewayBase;
+    }
+
+    private String readGatewayToken() {
+        Path envFile = store.dataDir().toAbsolutePath().normalize().getParent();
+        if (envFile == null) {
+            return "";
+        }
+        Path dotEnv = envFile.resolve(".env");
+        if (!Files.isRegularFile(dotEnv)) {
+            return "";
+        }
+        try {
+            for (String line : Files.readAllLines(dotEnv)) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith("DSH_ESP32_TOKEN=")) {
+                    return trimmed.substring("DSH_ESP32_TOKEN=".length()).trim();
+                }
+            }
+        } catch (IOException ignored) {
+            return "";
+        }
+        return "";
     }
 
     private Map<String, Object> watchdog() {

@@ -1,4 +1,4 @@
-﻿const BASE = ''
+const BASE = ''
 
 async function get(path) {
   const response = await fetch(BASE + path, { cache: 'no-store' })
@@ -12,6 +12,7 @@ export const api = {
   overview: () => get('/api/overview'),
   speakers: () => get('/api/speakers'),
   devices: () => get('/api/devices'),
+  xiaozhi: () => get('/api/xiaozhi'),
   audio: () => get('/api/audio'),
   presence: (days = 14) => get(`/api/presence?days=${days}`),
   endpointing: () => get('/api/endpointing'),

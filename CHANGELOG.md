@@ -106,21 +106,25 @@
 
 ## 当前限制
 
-- ESP32 设备接入层尚未实现；当前真实设备边界是 Windows 蓝牙耳机。
-- 本地语音身份默认单用户；多用户 namespace 已在云端和 SessionStore 预留，
-  但还需要 ESP32 接入层完成设备认证和用户路由。
-- DeepSeek ASR 当前是整段 WAV 转写，不是流式增量转写。
+- DeepSeek ASR 回退通道当前是整段 WAV 转写，不是流式增量转写（主通道为本地 SenseVoice + WebSocket 流式 Opus 帧）。
 - 豆包 `seed-tts-2.0` 普通单向接口没有独立 `pitch_rate`；音调主要由音色、
   文本和自然语言语气提示决定。
 - 自定义豆包音色需要先在火山引擎控制台开通音色设计或声音复刻，并取得
   `S_xxx` speaker ID；项目本身不能绕过控制台授权。
-- PostgreSQL、Docker 和真实云服务器部署仍需在目标环境完成实际验证。
-- 记忆和知识同步已经支持冲突合并，但多设备身份认证、配额、监控和长期运维
-  仍需要结合云端部署补齐。
+- 小智摄像头拍照识别（`self.camera.take_photo`）需在 `.env` 配置 `DSH_VISION_BASE_URL` / `DSH_VISION_MODEL` 多模态模型地址后启用云端/本地视觉问答。
 
 ## 提交记录
 
 下面只写每个提交对用户和系统实际产生了什么变化。
+
+### 2026-12-13 - 深度融合小智 AI (`78/xiaozhi-esp32`) 全双工硬件生态
+
+- **官方协议零代码直连**：网关新增 `/xiaozhi/ota/`、`/xiaozhi/ota/activate`、`WS /xiaozhi/v1/` 和 `/xiaozhi/vision/explain`，支持市面上 70+ 款小智 ESP32-S3 成品硬件只改一个 OTA 地址即插即用，同时完整保留 `/v1/utterance` 兼容接口。
+- **原生 `libopus` + 全协议帧支持**：新增 `xiaozhi_codec.py`，支持 Opus 16kHz 上行 / 24kHz 逐句流式下行、BinaryProtocol v1/v2/v3 网络字节序解封包、PCM16 协商、实时 `abort` 打断，以及 `auto`/`realtime` 模式下的服务端 VAD + Pipecat Smart Turn v3.2 语义断句。
+- **21 种屏幕表情共情联动**：新增 `xiaozhi_emotions.py`，融合 SenseVoice 识别到的用户语音情绪/笑声/叹气与助手回复语义，实时驱动小智 LCD 屏幕 21 种动态表情。
+- **Reverse-MCP 硬件反控与 `@dsh-voice/dsh-xiaozhi` 插件**：网关自适应支持小智新版 `2026-07-28` 与旧版 `2024-11-05` 设备端 MCP 协议；新增隔离安全的 DSH 插件，提供 `xiaozhi_devices`、`xiaozhi_call_tool`、`xiaozhi_take_photo`、`xiaozhi_notify`、`xiaozhi_approve_device` 五个原生硬件工具。
+- **声纹路由与身份融合打通**：小智终端语音统一经过 `sherpa-onnx` 声纹识别（主人共享三层长期记忆，访客隔离独立会话），设备连接/断开/OTA 遥测自动写入 `identity.sqlite` 并在 Java+Vue 控制台展示。
+- **免硬件网页虚拟小智终端**：网关内置 `GET /xiaozhi/simulator`，在浏览器完整模拟带 21 种表情、RGB 氛围灯环、音量/亮度 MCP 控制和摄像头拍照的虚拟 ESP32-S3-BOX。
 
 ### 2026-12-05 - 控制台改用 Java + Vue
 

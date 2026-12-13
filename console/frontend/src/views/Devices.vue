@@ -1,9 +1,10 @@
-﻿<script setup>
+<script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, fmtAgo, fmtDuration, fmtTime } from '../api'
 
 const audio = ref(null)
 const devices = ref({ devices: [], events: [], online: [] })
+const xiaozhi = ref({ gatewayUp: false, online_count: 0, total_count: 0, devices: [], simulatorUrl: 'http://127.0.0.1:8780/xiaozhi/simulator' })
 const presence = ref({ daily: [], transitions: [], state: {} })
 const failed = ref('')
 
@@ -18,14 +19,16 @@ const STATE = {
 
 async function load() {
   try {
-    const [audioData, deviceData, presenceData] = await Promise.all([
+    const [audioData, deviceData, presenceData, xiaozhiData] = await Promise.all([
       api.audio(),
       api.devices(),
-      api.presence(7)
+      api.presence(7),
+      api.xiaozhi().catch(() => ({ gatewayUp: false, devices: [] }))
     ])
     audio.value = audioData
     devices.value = deviceData
     presence.value = presenceData
+    xiaozhi.value = xiaozhiData
     failed.value = ''
   } catch (error) {
     failed.value = error.message
@@ -144,6 +147,51 @@ const presenceState = computed(() => {
           <div class="row"><span class="text-[12.5px] text-zinc-400">累计轮次</span><span class="mono text-zinc-300">{{ status.turns ?? 0 }}</span></div>
           <div class="row"><span class="text-[12.5px] text-zinc-400">心跳</span><span class="text-[12.5px] text-zinc-300">{{ audio?.freshMs != null ? audio.freshMs + ' ms 前' : '—' }}</span></div>
           <div class="row"><span class="text-[12.5px] text-zinc-400">watchdog</span><span class="mono text-zinc-300">{{ audio?.watchdog?.alive ? audio.watchdog.pid : '未运行' }}</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div class="flex items-center gap-2.5">
+          <span class="panel-title">小智 AI 硬件终端 (xiaozhi-esp32)</span>
+          <span class="chip" :class="xiaozhi.gatewayUp ? '!text-emerald-300' : ''">
+            <span class="dot" :class="xiaozhi.gatewayUp ? 'bg-emerald-400' : 'bg-zinc-600'"></span>
+            {{ xiaozhi.gatewayUp ? `在线 ${xiaozhi.online_count ?? 0} / ${xiaozhi.total_count ?? 0}` : '网关离线' }}
+          </span>
+        </div>
+        <a
+          :href="xiaozhi.simulatorUrl || 'http://127.0.0.1:8780/xiaozhi/simulator'"
+          target="_blank"
+          rel="noopener"
+          class="btn !text-[12px]"
+        >
+          打开虚拟小智终端 ↗
+        </a>
+      </div>
+      <div class="panel-body">
+        <div v-if="!xiaozhi.devices?.length" class="rounded-xl border border-dashed border-ink-700 px-4 py-7 text-center muted">
+          暂无小智终端接入。可点击右上角「打开虚拟小智终端」免硬件立即体验，或将任意小智 ESP32 盒子的 OTA 地址指向网关 `/xiaozhi/ota/`。
+        </div>
+        <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div v-for="xz in xiaozhi.devices" :key="xz.device_id" class="rounded-xl border border-ink-700/70 bg-ink-850/50 px-3.5 py-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="truncate text-[13px] font-medium text-zinc-200">
+                {{ xz.label || xz.device_id }}
+                <span v-if="xz.room" class="ml-1 text-[11px] text-indigo-300">[{{ xz.room }}]</span>
+              </div>
+              <span class="chip" :class="xz.online ? '!text-emerald-300 !border-emerald-400/30' : ''">
+                <span class="dot" :class="xz.online ? 'bg-emerald-400' : 'bg-zinc-600'"></span>
+                {{ xz.online ? '在线' : '离线' }}
+              </span>
+            </div>
+            <div class="mt-1.5 mono text-[11px] text-zinc-500">{{ xz.device_id }} · {{ xz.board_type || 'ESP32' }}</div>
+            <div class="mt-2.5 flex flex-wrap gap-2 text-[11px] text-zinc-400">
+              <span class="chip">MCP 工具 {{ Array.isArray(xz.tools) ? xz.tools.length : 0 }}</span>
+              <span class="chip">表情 {{ xz.last_emotion || 'neutral' }}</span>
+              <span v-if="!xz.approved && xz.activation_code" class="chip !text-amber-300">配对码 {{ xz.activation_code }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>

@@ -10,7 +10,8 @@ Set-Location $Root
 if (-not (Test-Path -LiteralPath (Join-Path $NodeDir "node.exe"))) {
     throw "Node 24 was not found at $NodeDir"
 }
-$env:PATH = "$NodeDir;$env:PATH"
+$shimsDir = Join-Path $NodeDir "node_modules\corepack\shims"
+$env:PATH = "$NodeDir;$shimsDir;$env:PATH"
 
 if (-not (Test-Path -LiteralPath ".venv\Scripts\python.exe")) {
     python -m venv .venv
@@ -67,6 +68,8 @@ Ensure-LocalBundle -Name "@dsh-voice/dsh-agent-brain" `
     -Path (Join-Path $Root "plugins\dsh-agent-brain")
 Ensure-LocalBundle -Name "@dsh-voice/dsh-identity-fusion" `
     -Path (Join-Path $Root "plugins\dsh-identity-fusion")
+Ensure-LocalBundle -Name "@dsh-voice/dsh-xiaozhi" `
+    -Path (Join-Path $Root "plugins\dsh-xiaozhi")
 
 if (-not (Test-Path -LiteralPath ".env")) {
     Copy-Item -LiteralPath ".env.example" -Destination ".env"

@@ -1,4 +1,4 @@
-﻿# DSH Voice 语音智能体
+# DSH Voice 语音智能体
 
 面向个人外接设备的语音 Agent。设备层目前使用 Windows 蓝牙耳机，Agent 运行时
 使用不修改源码的 DeepSeek Harness（DSH）插件组合。
@@ -229,16 +229,20 @@ DSH_PHONE_IP=192.168.1.10
 常驻电脑使用交流电时，建议关闭自动睡眠。本机已将交流电睡眠超时设为“不睡眠”，
 电池模式仍使用系统原来的省电策略。
 
-### 6. ESP32 / Linux 网关
+### 6. 小智 AI (`xiaozhi-esp32`) 全双工硬件网关与网页虚拟终端
 
-ESP32 和 Linux 服务器使用独立的 HTTP 语音网关，不需要 Linux 上存在蓝牙耳机：
+网关现已原生完整兼容开源 **[78/xiaozhi-esp32（小智 AI）](https://github.com/78/xiaozhi-esp32)** 全系成品 ESP32-S3 硬件生态（无需刷改固件代码，配网把 OTA 地址指向 `http://<电脑局域网IP>:8780/xiaozhi/ota/` 即可即插即用），同时向下兼容 `POST /v1/utterance`：
 
 ```text
-ESP32 录音 -> POST /v1/utterance -> SenseVoice + 声纹 + DSH + TTS
-          <- base64 PCM16 语音和文字
+小智 ESP32-S3 成品盒子 / 网页虚拟终端 (/xiaozhi/simulator)
+  <-> WS /xiaozhi/v1/ (Opus 16kHz 上行 / 24kHz 逐句流式下行 + 毫秒级打断 + BinaryProtocol v1/v2/v3)
+  <-> Pipecat Smart Turn 语义断句 + SenseVoice 情绪识别 + sherpa-onnx 声纹多用户隔离
+  <-> DSH 持久 Session + Agent Brain 三层记忆 + 21 种 LCD 屏幕表情共情联动
+  <-> Reverse-MCP (@dsh-voice/dsh-xiaozhi)：语音反控硬件音量/亮度/RGB 灯/舵机/摄像头拍照视觉
 ```
 
-详细协议、Linux 安装和硬件适配说明见 [ESP32 网关](docs/esp32-gateway.md)。
+无需购买硬件即可直接在浏览器体验虚拟小智 S3-BOX：`http://127.0.0.1:8780/xiaozhi/simulator`。
+硬件选购清单、1 分钟零代码接入与完整协议说明见 [小智 AI 与 ESP32 网关指南](docs/esp32-gateway.md)。
 
 ### 7. 控制台（Java + Vue）
 
