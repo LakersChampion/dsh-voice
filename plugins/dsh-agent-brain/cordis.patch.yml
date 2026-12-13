@@ -4,6 +4,7 @@
       disabled: !!js "!process.env.DSH_AGENT_BRAIN_DIR"
       config:
         dataDir: !!js process.env.DSH_AGENT_BRAIN_DIR
+        globalDir: !!js process.env.DSH_AGENT_BRAIN_GLOBAL_DIR
         evolutionEnabled: !!js "process.env.DSH_AGENT_EVOLUTION_ENABLED !== '0'"
         evolutionIdleMinutes: !!js "Number(process.env.DSH_AGENT_EVOLUTION_IDLE_MINUTES ?? 10)"
         evolutionMinTurns: !!js "Number(process.env.DSH_AGENT_EVOLUTION_MIN_TURNS ?? 6)"

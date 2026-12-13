@@ -1,4 +1,4 @@
-"""Bluetooth audio capture, endpointing, resampling, and playback."""
+﻿"""Bluetooth audio capture, endpointing, resampling, and playback."""
 
 from __future__ import annotations
 
@@ -256,6 +256,32 @@ def list_audio_devices() -> list[AudioDevice]:
     return result
 
 
+_HOST_API_PRIORITY = (
+    "Windows WASAPI",
+    "Windows DirectSound",
+    "MME",
+    "Windows WDM-KS",
+)
+
+
+def _host_api_rank(index: int) -> int:
+    """Prefer shared-mode APIs: WDM-KS is exclusive and bypasses the mixer.
+
+    A Bluetooth headset exposes the same name on several host APIs. WDM-KS is
+    listed last because it takes the device exclusively, which silently starves
+    every other application (OBS, browsers, conference calls) of audio.
+    """
+
+    try:
+        name = str(sd.query_hostapis(index)["name"])
+    except (sd.PortAudioError, IndexError, KeyError, TypeError):
+        return len(_HOST_API_PRIORITY) + 1
+    try:
+        return _HOST_API_PRIORITY.index(name)
+    except ValueError:
+        return len(_HOST_API_PRIORITY)
+
+
 def _selector_matches(selector: str | int, device: AudioDevice) -> bool:
     if isinstance(selector, int) or selector.strip().isdigit():
         return device.index == int(selector)
@@ -299,6 +325,7 @@ def resolve_device(
             f"No {direction} device matches {selector!r}. Available endpoints:\n{available}"
         )
 
+    matches.sort(key=lambda item: _host_api_rank(item.host_api))
     selected = matches[0]
     rate = requested_rate or round(selected.default_sample_rate)
     if requested_rate:
@@ -427,9 +454,44 @@ class AudioRecorder:
         )
 
     def record(self) -> Recording:
+        self._refresh_device()
         if self.config.capture_mode == "manual":
             return self._record_manual()
         return self._record_auto()
+
+    def _refresh_device(self) -> None:
+        """Re-resolve the endpoint before each attempt.
+
+        A Bluetooth reconnect can renumber endpoints, so the index is resolved
+        again every round. PortAudio itself is only re-enumerated when the name
+        no longer resolves: calling ``_terminate``/``_initialize`` every three
+        seconds leaves the WDM-KS host in a state where ``start`` keeps failing
+        until the process restarts.
+        """
+
+        try:
+            self.device = resolve_device(
+                self.config.input_name,
+                "input",
+                self.config.input_sample_rate,
+            )
+            return
+        except AudioDeviceError:
+            logger.info("Input endpoint not listed; re-enumerating PortAudio")
+
+        terminate = getattr(sd, "_terminate", None)
+        initialize = getattr(sd, "_initialize", None)
+        if callable(terminate) and callable(initialize):
+            try:
+                terminate()
+                initialize()
+            except Exception:  # re-enumeration is best effort
+                logger.debug("PortAudio re-enumeration failed", exc_info=True)
+        self.device = resolve_device(
+            self.config.input_name,
+            "input",
+            self.config.input_sample_rate,
+        )
 
     def _record_manual(self) -> Recording:
         stop = threading.Event()
@@ -443,12 +505,12 @@ class AudioRecorder:
         ).start()
         blocks: list[np.ndarray] = []
         frames = max(1, int(self.device.sample_rate * self.config.block_ms / 1000))
-        print(f"Recording from {self.device.name} ...", file=sys.stderr)
         with QueuedInputStream(
             device=self.device.index,
             samplerate=self.device.sample_rate,
             blocksize=frames,
         ) as stream:
+            print(f"Recording from {self.device.name} ...", file=sys.stderr)
             while not stop.is_set():
                 block, overflowed = stream.read(timeout=0.5)
                 if overflowed:
@@ -490,12 +552,12 @@ class AudioRecorder:
             ),
         )
 
-        print(f"Listening on {self.device.name} ...", file=sys.stderr)
         with QueuedInputStream(
             device=self.device.index,
             samplerate=self.device.sample_rate,
             blocksize=frames,
         ) as stream:
+            print(f"Listening on {self.device.name} ...", file=sys.stderr)
             while True:
                 block, overflowed = stream.read()
                 if overflowed:

@@ -72,10 +72,39 @@ class SpeechObservation:
             payload["speaker_is_new"] = self.speaker_is_new
         return payload
 
-    def agent_prompt(self) -> str:
-        """Add non-authoritative emotion context without changing the transcript."""
+    def agent_context_payload(
+        self, *, speaker_verified: bool | None = None
+    ) -> dict[str, Any]:
+        """Only the context the model may use in its answer.
 
-        if not self.has_context:
+        Speaker identity is decided by the gateway (it routes the session), so
+        its id and confidence are deliberately withheld: exposing
+        ``speaker_similarity`` made the model second-guess a match the program
+        had already made, and answer "your voiceprint does not match" to the
+        owner himself.
+        """
+
+        payload: dict[str, Any] = {}
+        if self.language:
+            payload["language"] = self.language
+        if self.emotion:
+            payload["emotion"] = self.emotion
+            if self.emotion_zh:
+                payload["emotion_zh"] = self.emotion_zh
+        if self.events:
+            payload["audio_events"] = list(self.events)
+        # A conclusion, not a score: the gateway already matched the voice.
+        if speaker_verified is True:
+            payload["speaker"] = "verified_owner"
+        elif speaker_verified is False:
+            payload["speaker"] = "unrecognised"
+        return payload
+
+    def agent_prompt(self, *, speaker_verified: bool | None = None) -> str:
+        """Add non-authoritative context without changing the transcript."""
+
+        context = self.agent_context_payload(speaker_verified=speaker_verified)
+        if not context:
             return self.text
-        context = json.dumps(self.context_payload(), ensure_ascii=False)
-        return f"<speech_context>{context}</speech_context>\n\n{self.text}"
+        encoded = json.dumps(context, ensure_ascii=False)
+        return f"<speech_context>{encoded}</speech_context>\n\n{self.text}"

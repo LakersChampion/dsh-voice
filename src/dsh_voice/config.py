@@ -85,6 +85,9 @@ class SpeechInputConfig(BaseModel):
     )
     speaker_database_path: Path = Path("data/speakers/profiles.sqlite")
     speaker_threshold: float = Field(default=0.6, ge=0, le=0.99)
+    # Below this length the embedding is too unstable to identify anyone, so
+    # a short "嗯"/"好呀" must not create a new speaker profile.
+    speaker_min_seconds: float = Field(default=2.0, ge=0.0, le=10.0)
     speaker_initial_ttl_days: int = Field(default=3, ge=1, le=90)
     language: Literal["auto", "zh", "yue", "en", "ja", "ko", "nospeech"] = "auto"
     device: Literal["cpu", "cuda:0"] = "cpu"
@@ -127,6 +130,10 @@ class IdentityConfig(BaseModel):
     # directory. Useful for several people on one device; for a single owner it
     # hides the existing long-term memory behind an empty per-speaker profile.
     speaker_routing: bool = True
+    # Voiceprints that belong to this device's owner. They keep using user_id's
+    # session and memory, so the owner's history and称呼 survive spoofing-free
+    # re-enrolment of their own voice.
+    owner_speaker_ids: list[str] = Field(default_factory=list)
 
 
 class PresenceConfig(BaseModel):
@@ -635,6 +642,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     for key, environment in (
         ("speaker_threshold", "DSH_SENSEVOICE_SPEAKER_THRESHOLD"),
         ("speaker_initial_ttl_days", "DSH_SENSEVOICE_SPEAKER_INITIAL_TTL_DAYS"),
+        ("speaker_min_seconds", "DSH_SENSEVOICE_SPEAKER_MIN_SECONDS"),
     ):
         _set_if_present(
             speech_raw,
@@ -719,6 +727,11 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             default=identity_raw.get("device_id"),
         ),
     )
+    owners = _env_value("DSH_VOICE_OWNER_SPEAKERS", dotenv)
+    if owners is not None:
+        identity_raw["owner_speaker_ids"] = [
+            item.strip() for item in str(owners).split(",") if item.strip()
+        ]
     speaker_routing = _env_value("DSH_VOICE_SPEAKER_ROUTING", dotenv)
     if speaker_routing is not None:
         identity_raw["speaker_routing"] = str(speaker_routing).strip().lower() in {

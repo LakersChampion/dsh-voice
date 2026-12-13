@@ -107,9 +107,11 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.command == "run":
                 print("Continuous voice mode. Press Ctrl+C to stop.")
+                audio_failures = 0
                 while True:
                     try:
                         assistant.run_once()
+                        audio_failures = 0
                     except NoTranscriptError:
                         print(
                             "No speech was recognized; listening again.",
@@ -117,9 +119,15 @@ def main(argv: list[str] | None = None) -> int:
                         )
                         logger.info("Ignoring one empty ASR result")
                     except AudioDeviceError as exc:
-                        print(
-                            f"audio unavailable, retrying in 3s: {exc}", file=sys.stderr
-                        )
+                        # The headset can reconnect at any time; keep retrying but
+                        # do not flood the log with one line every three seconds.
+                        audio_failures += 1
+                        if audio_failures == 1 or audio_failures % 20 == 0:
+                            print(
+                                "audio unavailable "
+                                f"(attempt {audio_failures}, every 3s): {exc}",
+                                file=sys.stderr,
+                            )
                         time.sleep(3)
                     except DshVoiceError as exc:
                         logger.warning("Voice turn failed; retrying: %s", exc)

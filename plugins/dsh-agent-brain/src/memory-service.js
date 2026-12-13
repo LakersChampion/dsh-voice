@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import {
@@ -59,6 +59,13 @@ export class AgentMemoryService {
     this.logger = options.logger
     this.timeZone = options.timeZone ?? 'Asia/Shanghai'
     this.presenceDatabasePath = options.presenceDatabasePath
+    // Global identity lives outside the per-session memory so the agent keeps
+    // its own name no matter which voiceprint is talking.
+    this.globalDir = options.globalDir ? resolve(options.globalDir) : this.root
+    // Per-user brains and snapshots must never leak into this session's index
+    // or be readable through memory_get.
+    this.excludeDirs = options.excludeDirs ?? ['users', 'backups']
+    this.excludePrefixes = this.excludeDirs.map(name => `${name}/` )
     this.memoryFile = join(this.root, 'MEMORY.md')
     this.openLoopsFile = join(this.root, 'UNFINISHED.md')
     this.memoryDir = join(this.root, 'memory')
@@ -86,10 +93,18 @@ export class AgentMemoryService {
 
   systemPromptText() {
     const memory = readText(this.memoryFile).slice(0, 8_000)
+    const identity = readText(join(this.globalDir, 'IDENTITY.md')).slice(0, 4_000)
     const openLoops = readText(this.openLoopsFile).slice(0, 4_000)
     const skills = this.#skillIndex().slice(0, 4_000)
     const knowledge = readText(join(this.knowledgeDir, 'index.md')).slice(0, 5_000)
     return [
+      '<agent-identity>',
+      'The identity below is global: it is who you are, regardless of who is',
+      'speaking right now. It does not change from session to session. Only the',
+      'way you address the current person comes from this session memory.',
+      identity || '(none)',
+      '</agent-identity>',
+      '',
       '<agent-brain>',
       'Use this as durable personal context. Never claim a memory or knowledge',
       'item that is not present in these sections or returned by a tool.',
@@ -115,7 +130,9 @@ export class AgentMemoryService {
   }
 
   async rebuildIndex() {
-    return this.index.sync(this.root, this.embedding)
+    return this.index.sync(this.root, this.embedding, {
+      excludeDirs: this.excludeDirs,
+    })
   }
 
   async search(query, limit = 8) {
@@ -123,7 +140,14 @@ export class AgentMemoryService {
   }
 
   get(path, startLine = 1, endLine = 200) {
-    const fullPath = resolveInside(this.root, path)
+    const normalized = String(path).replaceAll('\\', '/').replace(/^\/+/u, '')
+    if (this.excludePrefixes.some(prefix => normalized.startsWith(prefix))) {
+      throw new Error(`Path is outside this session: ${path}`)
+    }
+    if (!normalized.toLowerCase().endsWith('.md')) {
+      throw new Error(`Only Markdown files can be read: ${path}`)
+    }
+    const fullPath = resolveInside(this.root, normalized)
     const content = readText(fullPath)
     if (!content) return null
     const lines = content.replaceAll('\r\n', '\n').split('\n')

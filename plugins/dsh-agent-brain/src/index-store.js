@@ -53,8 +53,8 @@ export class AgentBrainIndex {
     this.db.exec(SCHEMA)
   }
 
-  async sync(root, embeddingClient) {
-    const files = listMarkdown(root)
+  async sync(root, embeddingClient, options = {}) {
+    const files = listMarkdown(root, options.excludeDirs ?? [])
     const pending = []
     const seen = new Set()
 
@@ -188,6 +188,19 @@ export class AgentBrainIndex {
   #keywordResults(query, limit) {
     const normalized = query.trim()
     if (!normalized) return []
+    // The FTS table uses the trigram tokenizer, so one- and two-character
+    // Chinese queries never match. Fall back to LIKE for those.
+    if ([...normalized].length < 3) {
+      const like = `%${normalized}%`
+      return this.db.prepare(`
+        SELECT path, source, start_line AS startLine, end_line AS endLine, text
+        FROM chunks
+        WHERE text LIKE ?
+        ORDER BY path ASC
+        LIMIT ?
+      `).all(like, limit)
+        .map(row => ({ ...row, keywordScore: 1 }))
+    }
     try {
       const match = normalized.replaceAll('"', '""')
       return this.db.prepare(`

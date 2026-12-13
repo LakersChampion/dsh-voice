@@ -50,6 +50,52 @@ data_dir = "state"
     assert config.sessions_path.is_absolute()
 
 
+def _write_config(tmp_path: Path) -> Path:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[dsh]
+home = "state/dsh"
+
+[storage]
+data_dir = "state"
+""",
+        encoding="utf-8",
+    )
+    return config_path
+
+
+def test_config_file_wins_over_ambient_dsh_home(monkeypatch, tmp_path: Path) -> None:
+    """DSH_HOME belongs to the harness; it must not hijack the gateway home."""
+
+    monkeypatch.delenv("DSH_VOICE_HOME", raising=False)
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "harness-home"))
+
+    config = load_config(_write_config(tmp_path))
+
+    assert config.dsh.home == (tmp_path / "state" / "dsh").resolve()
+
+
+def test_dsh_voice_home_overrides_config_file(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "harness-home"))
+    monkeypatch.setenv("DSH_VOICE_HOME", str(tmp_path / "voice-home"))
+
+    config = load_config(_write_config(tmp_path))
+
+    assert config.dsh.home == (tmp_path / "voice-home").resolve()
+
+
+def test_dsh_home_is_the_last_resort(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("DSH_VOICE_HOME", raising=False)
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "harness-home"))
+    config_path = tmp_path / "config.toml"
+    config_path.write_text('[storage]\ndata_dir = "state"\n', encoding="utf-8")
+
+    config = load_config(config_path)
+
+    assert config.dsh.home == (tmp_path / "harness-home").resolve()
+
+
 def test_load_config_uses_environment_when_toml_omits_values(
     monkeypatch,
     tmp_path: Path,

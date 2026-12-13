@@ -93,6 +93,17 @@
 - `.env`、`config.toml`、数据库、日志、录音、虚拟环境和模型文件均已排除在 Git
   提交之外。
 
+### 9. 控制台（Java + Vue）
+
+- `console/backend` 是 Spring Boot 只读服务，`console/frontend` 是 Vue 3 + Tailwind +
+  ECharts 单页应用，默认 `http://127.0.0.1:8791`。
+- 五个视图：概览、语音链路、自进化、时间线、日志。
+- **自进化视图**：按时间轴列出每一轮复盘，展开可看到该轮**具体改了哪几行**
+  （行级 diff、红绿高亮），以及进化笔记、梦境日记、MEMORY.md / UNFINISHED.md
+  当前内容和待复盘会话。
+- 所有 SQLite 连接以 `mode=ro` 打开，控制台不写业务数据库。
+- 提供 JSON API，便于接手机端或看板。
+
 ## 当前限制
 
 - ESP32 设备接入层尚未实现；当前真实设备边界是 Windows 蓝牙耳机。
@@ -110,6 +121,17 @@
 ## 提交记录
 
 下面只写每个提交对用户和系统实际产生了什么变化。
+
+### 2026-12-05 - 控制台改用 Java + Vue
+
+- 新增 `console/`：Spring Boot 3 后端 + Vue 3 / Vite / Tailwind / ECharts 前端。
+  启动入口 `.\scripts\console.ps1`，默认 `http://127.0.0.1:8791`。
+- 新增「自进化」视图：每轮备份的变化以行级 diff 呈现，配进化笔记、梦境日记、
+  记忆现状和待复盘会话，能直接看出这一轮跑了什么、改了什么。
+- 概览页同类事件自动折叠，服务探测并发执行；数据源仍全部只读（`mode=ro`）。
+- 移除上一版 Python 监控（`services/monitor.py`、`scripts/monitor.ps1` 等）。
+- 修复：断句 P50 概率显示为 0（浮点被截成整数）；生效阈值改为展示
+  「配置与自学习取较大者」，不再只显示库里的旧值。
 
 ### 2026-12-05 - SenseVoice 语音输入
 
@@ -136,6 +158,14 @@
 - 新增 ESP32 HTTP 语音网关 `/v1/utterance`，支持 WAV 输入和 PCM16 语音返回。
 - 新增 Linux 原生安装、启动脚本和 Linux 配置模板。
 - 新增 ESP32 协议文档和设备认证 token。
+- 在 Ubuntu 24.04 WSL 完成 PostgreSQL、memory-cloud、SenseVoice、四个本地 DSH
+  profile bundle 和真实 DSH 会话的端到端验证。
+- 修复 Linux 下 `node_dir/bin` PATH、venv Python 软链接解析和 profile 插件
+  安装问题。
+- 家庭 namespace 的 device token 现在可以访问自己的声纹子 namespace，避免
+  `local-user:spk-...` 同步返回 401。
+- 增加 Windows 登录自启动、WSL 端口代理和 TCP 8780 防火墙规则，ESP32 可通过
+  Windows 局域网地址访问语音网关。
 
 ### 2026-12-03 - 后台稳定性修复
 

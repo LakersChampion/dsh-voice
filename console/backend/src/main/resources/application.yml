@@ -1,0 +1,16 @@
+server:
+  port: 8791
+  compression:
+    enabled: true
+
+spring:
+  jackson:
+    default-property-inclusion: always
+  web:
+    resources:
+      cache:
+        period: 0
+
+logging:
+  level:
+    root: INFO

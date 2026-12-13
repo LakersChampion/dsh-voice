@@ -16,3 +16,7 @@ node_modules/
 data/
 recordings/
 logs/
+.acl-recovery/
+console/backend/target/
+console/frontend/dist/
+/qianhai_intro_10s.mp4

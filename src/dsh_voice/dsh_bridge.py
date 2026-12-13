@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -182,6 +183,13 @@ class DshAgentBridge:
             brain_dir.mkdir(parents=True, exist_ok=True)
         environment["DSH_AGENT_BRAIN_DIR"] = (
             str(brain_dir) if self.config.agent_brain.enabled else ""
+        )
+        # The agent's own identity is global; only the per-speaker memory is
+        # routed, so a new voiceprint still knows it is 一哥.
+        environment["DSH_AGENT_BRAIN_GLOBAL_DIR"] = (
+            str(self.config.agent_brain.data_dir)
+            if self.config.agent_brain.enabled
+            else ""
         )
         environment["DSH_AGENT_EVOLUTION_ENABLED"] = (
             "1" if self.config.agent_brain.evolution_enabled else "0"
@@ -379,11 +387,16 @@ def _now_ms() -> int:
 
 
 def _safe_identity(value: str) -> str:
+    """Filesystem-safe identity that never collides for distinct inputs."""
+
     cleaned = "".join(
         character if character.isalnum() or character in {"-", "_"} else "-"
         for character in value
     ).strip("-_")
-    return cleaned[:80] or "unknown"
+    if cleaned == value.strip() and cleaned:
+        return cleaned[:80]
+    digest = hashlib.sha1(value.encode("utf-8")).hexdigest()[:8]
+    return f"{cleaned[:64] or 'user'}-{digest}"
 
 
 def _node_bin_directory(node_dir: Path) -> Path:

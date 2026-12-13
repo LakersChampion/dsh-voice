@@ -1,4 +1,4 @@
-# DSH Voice 语音智能体
+﻿# DSH Voice 语音智能体
 
 面向个人外接设备的语音 Agent。设备层目前使用 Windows 蓝牙耳机，Agent 运行时
 使用不修改源码的 DeepSeek Harness（DSH）插件组合。
@@ -239,6 +239,46 @@ ESP32 录音 -> POST /v1/utterance -> SenseVoice + 声纹 + DSH + TTS
 ```
 
 详细协议、Linux 安装和硬件适配说明见 [ESP32 网关](docs/esp32-gateway.md)。
+
+### 7. 控制台（Java + Vue）
+
+只读的本地控制台，把网关自己写下的数据、服务健康状态和日志汇到一页。后端是
+Spring Boot，前端是 Vue 3 + Tailwind + ECharts，不经过 Python：
+
+```powershell
+.\scripts\console.ps1          # 首次会自动构建，然后打开 http://127.0.0.1:8791
+.\scripts\console.ps1 -Open    # 顺便打开浏览器
+.\scripts\console.ps1 -Build   # 强制重新构建前端与后端
+```
+
+界面分五页：
+
+- **概览**：声纹档案数、设备数、断句样本数、自进化轮次；四个服务的存活与延迟；
+  每个 SQLite 是否可读；最近事件（同类自动折叠）；最近对话。
+- **语音链路**：声纹档案与相似度、移动设备的在线时长与连接次数、近 14 天在外时长
+  柱状图、断句静音分布与生效阈值（配置与自学习取较大者）。
+- **自进化**：每一轮复盘都带可撤销备份。左侧时间轴按时间列出所有轮次，右侧展开
+  这一轮 **具体改了哪几行**（行级 diff、红绿高亮），另有「进化笔记」「梦境」「记忆
+  现状」三个视图，可以看到 MEMORY.md、UNFINISHED.md 和待复盘会话。
+- **时间线**：声纹、设备连上/离开、到家/离家、对话、断句合成一条可筛选的事件流。
+- **日志**：`data/logs/` 下各日志的尾部，自动跟随。
+
+接口（JSON，可直接接手机端或看板）：
+
+```text
+GET /api/overview    服务、数据文件、各表计数
+GET /api/speakers    声纹档案与观察
+GET /api/devices     设备、连接事件、在线时长
+GET /api/presence    到家/离家、每日在外时长
+GET /api/endpointing 断句样本、分布与生效阈值
+GET /api/evolution   自进化轮次、每轮文件变更与行级 diff、笔记、梦境
+GET /api/timeline    统一事件流（?kinds=voice,turn_user…）
+GET /api/turns       最近对话
+GET /api/logs/{name} 日志尾部
+```
+
+只读保证：所有 SQLite 连接都用 `mode=ro` 打开，控制台不会写入业务数据库，也不会
+改动音频、记忆或配置。
 
 ## 云端
 

@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol, Self
@@ -20,6 +21,7 @@ from .errors import AudioDeviceError, NoSpeechError, NoTranscriptError
 from .identity_events import IdentityVoiceEventStore
 from .sensevoice import SenseVoiceSpeechClient
 from .speech_input import SpeechObservation
+from .status import StatusWriter, describe_device
 from .transcript import TranscriptRefiner
 from .turn_detection import PipecatTurnDetector
 
@@ -153,6 +155,16 @@ class VoiceAssistant:
         )
         self._conversation_log.parent.mkdir(parents=True, exist_ok=True)
         self._conversation_log.touch(exist_ok=True)
+        self.status = StatusWriter(
+            config.storage.data_dir / "runtime" / "audio-status.json"
+        )
+        self.status.update(
+            force=True,
+            state="idle",
+            input=describe_device(getattr(self.recorder, "device", None)),
+            output=describe_device(getattr(self.speaker, "device", None)),
+            turns=0,
+        )
 
     def close(self) -> None:
         stop_playback = getattr(self.speaker, "stop_playback", None)
@@ -168,7 +180,10 @@ class VoiceAssistant:
             except Exception as exc:  # noqa: BLE001 - close every owner before reporting
                 logger.warning("Cleanup failed: %s", exc)
                 first_error = first_error or exc
+        self.status.close()
+
         if first_error is not None:
+
             raise first_error
 
     def __enter__(self) -> Self:
@@ -181,6 +196,18 @@ class VoiceAssistant:
         """Transcribe, answer through DSH, and speak the response."""
 
         started = time.monotonic()
+        self.status.update(
+            force=True,
+            state="transcribing",
+            lastRecording={
+                "atMs": int(time.time() * 1000),
+                "durationSec": round(recording.duration_seconds, 2),
+                "endpointProbability": recording.endpoint_probability,
+                "silenceMs": recording.endpoint_silence_ms,
+            },
+            input=describe_device(getattr(self.recorder, "device", None)),
+            error=None,
+        )
         logger.info(
             "Recording ready: %.2fs at %d Hz, endpoint_probability=%s, "
             "endpoint_silence_ms=%s",
@@ -202,6 +229,23 @@ class VoiceAssistant:
             if isinstance(recognized, SpeechObservation)
             else SpeechObservation.from_text(str(recognized))
         )
+        if (
+            observation.speaker_id
+            and recording.duration_seconds < self.config.speech_input.speaker_min_seconds
+        ):
+            # A two-word utterance gives an unstable embedding; do not let it
+            # decide who is speaking, or the owner becomes a stranger mid-chat.
+            logger.info(
+                "Short utterance (%.2fs < %.1fs): ignoring speaker attribution",
+                recording.duration_seconds,
+                self.config.speech_input.speaker_min_seconds,
+            )
+            observation = replace(
+                observation,
+                speaker_id=None,
+                speaker_similarity=None,
+                speaker_is_new=None,
+            )
         self.last_observation = observation
         raw_transcript = observation.text
         transcript = self.transcript_processor.process(raw_transcript)
@@ -234,6 +278,13 @@ class VoiceAssistant:
                     silence_ms=recording.endpoint_silence_ms or 0,
                 )
         asr_seconds = time.monotonic() - started
+        self.status.update(
+            lastTranscript=transcript,
+            asrMs=int(asr_seconds * 1000),
+            language=observation.language,
+            emotion=observation.emotion,
+            speakerId=observation.speaker_id,
+        )
         if transcript != raw_transcript:
             logger.info("ASR raw transcript: %s", raw_transcript)
         logger.info("User transcript: %s", transcript)
@@ -243,14 +294,32 @@ class VoiceAssistant:
 
         dsh_started = time.monotonic()
         ask_for_speaker = getattr(self.agent, "ask_for_speaker", None)
-        if observation.speaker_id and callable(ask_for_speaker):
+        is_owner_voice = observation.speaker_id in set(
+            self.config.identity.owner_speaker_ids
+        )
+        route_by_speaker = (
+            self.config.identity.speaker_routing
+            and bool(observation.speaker_id)
+            and not is_owner_voice
+            and callable(ask_for_speaker)
+        )
+        if route_by_speaker:
             response = ask_for_speaker(
-                observation.agent_prompt(),
+                observation.agent_prompt(speaker_verified=False),
                 speaker_id=observation.speaker_id,
             )
         else:
-            response = self.agent.ask(observation.agent_prompt())
+            response = self.agent.ask(
+                observation.agent_prompt(
+                    speaker_verified=True if is_owner_voice else None
+                )
+            )
         dsh_seconds = time.monotonic() - dsh_started
+        self.status.update(
+            lastResponse=response,
+            dshMs=int(dsh_seconds * 1000),
+            turns=int(self.status.snapshot().get("turns") or 0) + 1,
+        )
         logger.info("Assistant response: %s", response)
         self._append_conversation("Assistant", response)
         print(f"DSH: {response}", flush=True)
@@ -260,9 +329,11 @@ class VoiceAssistant:
         if interrupted is not None:
             self._pending_recording = interrupted
             logger.info("Barge-in interrupted playback and captured a new utterance")
+        self.status.update(force=True, state="listening", error=None)
         return transcript, response
 
     def _speak(self, response: str) -> Recording | None:
+        self.status.update(force=True, state="speaking")
         chunks = self._tts_chunks(response)
         listen_for_barge_in = getattr(self.recorder, "listen_for_barge_in", None)
         stop_playback = getattr(self.speaker, "stop_playback", None)
@@ -301,7 +372,12 @@ class VoiceAssistant:
         )
         listener.start()
         try:
-            self.speaker.play_pcm_stream(chunks, source_rate=24_000)
+            played = self.speaker.play_pcm_stream(chunks, source_rate=24_000)
+            if played is False:
+                logger.info(
+                    "Playback stopped early: a listener-side interrupt fired "
+                    "before the reply finished"
+                )
         finally:
             playback_active.clear()
             listener.join(timeout=self.config.audio.max_utterance_seconds + 3)
@@ -332,10 +408,24 @@ class VoiceAssistant:
                     recording = self._pending_recording
                     self._pending_recording = None
                 else:
+                    self.status.update(state="listening")
                     recording = self.recorder.record()
+                    self.status.update(
+                        input=describe_device(getattr(self.recorder, "device", None))
+                    )
             except NoSpeechError as exc:
                 logger.info("%s", exc)
                 return None
+            except AudioDeviceError as exc:
+                self.status.update(
+                    force=True,
+                    state="retrying",
+                    error={
+                        "atMs": int(time.time() * 1000),
+                        "message": str(exc),
+                    },
+                )
+                raise
             result = self.handle_recording(recording)
             if self._pending_recording is None:
                 return result

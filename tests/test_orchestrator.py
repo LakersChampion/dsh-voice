@@ -279,6 +279,9 @@ bin = "{(tmp_path / "dsh.cmd").as_posix()}"
 
 [storage]
 data_dir = "{(tmp_path / "data").as_posix()}"
+
+[speech_input]
+speaker_min_seconds = 0.0
 """,
         encoding="utf-8",
     )

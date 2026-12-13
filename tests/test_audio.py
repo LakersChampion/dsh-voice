@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import io
 import threading
@@ -181,3 +181,50 @@ def test_utterance_limit_starts_after_speech_not_after_listening(
     recording = recorder.record()
 
     assert recording.duration_seconds >= 0.5
+
+
+def test_record_re_resolves_the_endpoint_for_a_reconnected_headset(monkeypatch) -> None:
+    """A Bluetooth reconnect can change the device index; each attempt re-resolves."""
+
+    voiced = np.full(240, 3000, dtype=np.int16)
+
+    class FakeInputStream:
+        def __init__(self, **_kwargs):
+            self.blocks = iter([voiced] * 200)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc_info):
+            return None
+
+        def read(self, timeout=2.0):
+            del timeout
+            return next(self.blocks), False
+
+    calls: list[str] = []
+
+    def fake_resolve(selector, direction, rate=0):
+        del selector, rate
+        calls.append(direction)
+        return audio_module.ResolvedDevice(len(calls), "headset", 8_000)
+
+    monkeypatch.setattr(audio_module, "resolve_device", fake_resolve)
+    monkeypatch.setattr(audio_module, "QueuedInputStream", FakeInputStream)
+    recorder = AudioRecorder(
+        AudioConfig(
+            block_ms=30,
+            silence_ms=300,
+            min_speech_ms=120,
+            max_utterance_seconds=2,
+            pre_roll_ms=90,
+        )
+    )
+    calls.clear()
+
+    recorder.record()
+    recorder.record()
+
+    # __init__ resolves once; every record() call must resolve again.
+    assert calls == ["input", "input"]
+    assert recorder.device.index == 2

@@ -40,10 +40,10 @@ export function appendTextAtomic(path, content) {
   writeTextAtomic(path, previous + content)
 }
 
-export function listMarkdown(root) {
+export function listMarkdown(root, excludeDirs = []) {
   const output = []
   if (!existsSync(root)) return output
-  walk(root, output)
+  walk(root, output, new Set(excludeDirs), 0)
   return output.sort()
 }
 
@@ -117,11 +117,14 @@ export function fileMetadata(path) {
   return { mtimeMs: stat.mtimeMs, size: stat.size }
 }
 
-function walk(directory, output) {
+function walk(directory, output, excluded, depth) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (entry.name.startsWith('.')) continue
-      walk(join(directory, entry.name), output)
+      // Only top-level directories can be excluded; a per-user brain lives in
+      // users/<id>/ and must never be indexed into its parent.
+      if (depth === 0 && excluded.has(entry.name)) continue
+      walk(join(directory, entry.name), output, excluded, depth + 1)
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
       output.push(join(directory, entry.name))
     }

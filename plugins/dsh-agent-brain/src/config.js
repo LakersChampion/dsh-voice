@@ -4,6 +4,7 @@ export function normalizeAgentBrainConfig(value = {}) {
   const dataDir = requiredString(value.dataDir, 'dataDir')
   return {
     dataDir: resolve(dataDir),
+    globalDir: value.globalDir ? resolve(value.globalDir) : undefined,
     evolutionEnabled: optionalBoolean(value.evolutionEnabled, true, 'evolutionEnabled'),
     evolutionIdleMinutes: number(value.evolutionIdleMinutes, 10, 1, 1440, 'evolutionIdleMinutes'),
     evolutionMinTurns: number(value.evolutionMinTurns, 6, 1, 200, 'evolutionMinTurns'),

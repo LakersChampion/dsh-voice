@@ -114,6 +114,10 @@ class SenseVoiceSpeechClient:
             "service_url": self.config.service_url,
             "service_ready": healthy,
             "model": self.config.model_name,
+            "resolved_model": resolve_model_reference(
+                self.config.model_name,
+                self.config.model_cache_dir,
+            ),
             "speaker_enabled": self.config.speaker_enabled,
             "speaker_model": str(self.config.speaker_model_path),
             "fallback_to_deepseek": self.config.fallback_to_deepseek,
@@ -179,7 +183,10 @@ class SenseVoiceSpeechClient:
                 "--port",
                 str(_url_port(self.config.service_url)),
                 "--model",
-                self.config.model_name,
+                resolve_model_reference(
+                    self.config.model_name,
+                    self.config.model_cache_dir,
+                ),
                 "--model-cache",
                 str(self.config.model_cache_dir),
                 "--language",
@@ -238,6 +245,29 @@ class SenseVoiceSpeechClient:
             return response.status_code == 200
         except httpx.HTTPError:
             return False
+
+
+def resolve_model_reference(name: str, cache_dir: Path) -> str:
+    """Map a ModelScope id such as ``iic/SenseVoiceSmall`` to a loadable path.
+
+    FunASR 1.4 refuses ids that carry an ``org/`` prefix ("model ... is not
+    registered"), but the downloaded snapshot it already cached is loadable by
+    path. The configured value stays human readable; only the sidecar command
+    uses the resolved directory.
+    """
+
+    candidate = Path(name).expanduser()
+    if candidate.exists() or "/" not in name:
+        return name
+    org, _, repo = name.partition("/")
+    snapshots = cache_dir / "models" / f"{org}--{repo}" / "snapshots"
+    if not snapshots.is_dir():
+        return name
+    revisions = sorted(
+        (item for item in snapshots.iterdir() if item.is_dir()),
+        key=lambda item: item.stat().st_mtime,
+    )
+    return str(revisions[-1]) if revisions else name
 
 
 def _clean_metadata(value: object) -> str | None:

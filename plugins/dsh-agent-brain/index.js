@@ -29,6 +29,7 @@ export function apply(ctx, rawConfig) {
   })
   const memory = new AgentMemoryService({
     root: config.dataDir,
+    globalDir: config.globalDir,
     index,
     embedding,
     llm,
@@ -96,10 +97,12 @@ function registerTools(ctx, services) {
     },
     output: objectOutput,
     isConcurrencySafe: () => true,
-    execute: args => services.memory.search(
-      requiredArgument(args.query, 'query'),
-      args.limit ?? 8,
-    ),
+    execute: async args => ({
+      rows: await services.memory.search(
+        requiredArgument(args.query, 'query'),
+        args.limit ?? 8,
+      ),
+    }),
     presentCall: args => ({ card: 'generic', title: 'Search personal memory', rawInput: args }),
   }))
 
@@ -126,7 +129,7 @@ function registerTools(ctx, services) {
 
   ctx.tools.register(defineTool({
     name: 'memory_remember',
-    description: 'Store a durable personal fact, preference, decision, or commitment without waiting for the user to ask. Use core sparingly; daily is the safe default.',
+    description: 'Store a durable personal fact, preference, decision, or commitment without waiting for the user to ask. How this person must be addressed, and who they are, MUST go to core so it survives a new session; other details can use daily.',
     parameters: {
       text: { type: 'string', description: 'One concise memory statement.' },
       tier: {
@@ -158,7 +161,11 @@ function registerTools(ctx, services) {
         requiredArgument(args.query, 'query'),
         Math.max(8, Number(args.limit ?? 8)),
       )
-      return rows.filter(row => row.source === 'knowledge').slice(0, args.limit ?? 8)
+      return {
+        rows: rows
+          .filter(row => row.source === 'knowledge')
+          .slice(0, args.limit ?? 8),
+      }
     },
     presentCall: args => ({ card: 'generic', title: 'Search knowledge', rawInput: args }),
   }))

@@ -1,10 +1,36 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 
 from dsh_voice.config import SpeechInputConfig
-from dsh_voice.sensevoice import SenseVoiceSpeechClient
+from dsh_voice.sensevoice import SenseVoiceSpeechClient, resolve_model_reference
 from services.sensevoice_service import parse_sensevoice_result
+
+
+def test_resolve_model_reference_maps_modelscope_id_to_cached_snapshot(
+    tmp_path: Path,
+) -> None:
+    snapshot = tmp_path / "models" / "iic--SenseVoiceSmall" / "snapshots" / "master"
+    snapshot.mkdir(parents=True)
+
+    assert resolve_model_reference("iic/SenseVoiceSmall", tmp_path) == str(snapshot)
+
+
+def test_resolve_model_reference_keeps_registered_names_and_paths(tmp_path: Path) -> None:
+    # FunASR accepts the short registry key and local paths as they are.
+    assert resolve_model_reference("SenseVoiceSmall", tmp_path) == "SenseVoiceSmall"
+    local = tmp_path / "my-model"
+    local.mkdir()
+    assert resolve_model_reference(str(local), tmp_path) == str(local)
+
+
+def test_resolve_model_reference_keeps_id_when_cache_is_missing(tmp_path: Path) -> None:
+    assert (
+        resolve_model_reference("iic/SenseVoiceSmall", tmp_path)
+        == "iic/SenseVoiceSmall"
+    )
 
 
 def test_parse_sensevoice_tags() -> None:
