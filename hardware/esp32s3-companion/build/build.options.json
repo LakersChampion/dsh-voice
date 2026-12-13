@@ -1,0 +1,9 @@
+{
+  "additionalFiles": "",
+  "compiler.optimization_flags": "-Os",
+  "customBuildProperties": "",
+  "fqbn": "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,PartitionScheme=fatflash",
+  "hardwareFolders": "C:\\Users\\大帅比\\AppData\\Local\\Arduino15\\packages\\esp32\\hardware\\esp32\\4.0.0,C:\\Users\\大帅比\\AppData\\Local\\Arduino15\\packages\\esp32\\hardware\\esp32\\4.0.0",
+  "otherLibrariesFolders": "C:\\Users\\lbh\\Documents\\Arduino\\libraries",
+  "sketchLocation": "E:\\dsharness\\软件\\dsh-voice\\hardware\\esp32s3-companion"
+}

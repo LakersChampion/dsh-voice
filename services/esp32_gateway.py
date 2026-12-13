@@ -65,6 +65,7 @@ from dsh_voice.xiaozhi_codec import (
     pack_binary_frame,
     unpack_binary_frame,
 )
+from dsh_voice.xiaozhi_companion import render_companion_html
 from dsh_voice.xiaozhi_emotions import (
     XiaozhiEmotionPacket,
     emotion_packet,
@@ -607,6 +608,11 @@ def create_app(
         return HTMLResponse(
             render_xiaozhi_simulator_html(token_required=bool(gateway_settings.token))
         )
+
+    @app.get("/xiaozhi/companion", response_class=HTMLResponse)
+    @app.get("/xiaozhi/companion/", response_class=HTMLResponse)
+    def xiaozhi_companion_page() -> HTMLResponse:
+        return HTMLResponse(render_companion_html())
 
     # ------------------------------------------------------------------
     # REST Control & Bridge Plane for DSH Plugin (`dsh-xiaozhi`) & Console
