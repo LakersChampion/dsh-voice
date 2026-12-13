@@ -272,7 +272,17 @@ async function onMcp(rpc) {
     } else if (p.name === 'self.device.flashlight') {
       text = JSON.stringify({ ok:false, reason:'flashlight requires installed app' });
     } else if (p.name === 'self.camera.take_photo') {
-      const blob = await capture();
+      const shot = await capture();
+      if (shot.error) {
+        // Browser policy: camera needs a real user gesture + a site-level allow,
+        // so a remote MCP call cannot silently open the lens.
+        reply({ resultType:'complete',
+          content:[{ type:'text', text:
+            '摄像头被浏览器安全策略拦住（' + shot.error + '）。请用户在手机页面上点一下「拍照」按钮并允许相机权限，之后我可以再读取刚拍到的那张图。' }],
+          isError:true });
+        return;
+      }
+      const blob = shot.blob;
       const ext = ((p._meta||{})['io.modelcontextprotocol/clientCapabilities']||{})
         .extensions?.['me.xiaozhi/vision'] || {};
       // Always stay same-origin: a cross-origin vision URL (e.g. 127.0.0.1 vs localhost)
@@ -340,36 +350,76 @@ async function toggleTalk() {
 }
 
 // ---- camera ---------------------------------------------------------------
+async function getCamStream() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw Object.assign(new Error('insecure-context'), { name: 'InsecureContext' });
+  }
+  const attempts = [
+    // A desk companion stands facing the user: prefer the front camera first.
+    { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 } } },
+    { video: { facingMode: 'user' } },
+    { video: { facingMode: 'environment' } },
+    { video: true }
+  ];
+  let last = null;
+  for (const c of attempts) {
+    try { return await navigator.mediaDevices.getUserMedia(c); }
+    catch (e) { last = e; }
+  }
+  throw last || new Error('camera-failed');
+}
+
 async function capture() {
   const v = document.getElementById('camVideo');
   const c = document.getElementById('camCanvas');
   const ctx = c.getContext('2d');
+  let err = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 960 } } });
+    const stream = await getCamStream();
     v.srcObject = stream;
-    await new Promise(r => setTimeout(r, 320));
+    // Wait until the sensor actually delivers a frame; a fixed timeout yields black frames.
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      v.onloadedmetadata = () => {
+        const p = v.play();
+        if (p && p.then) p.then(finish).catch(finish); else finish();
+      };
+      if (v.readyState >= 2 && v.videoWidth > 0) finish();
+      setTimeout(finish, 2500);
+    });
     ctx.drawImage(v, 0, 0, c.width, c.height);
     stream.getTracks().forEach(t => t.stop());
   } catch (e) {
+    const why = e && (e.name || e.message) || 'unknown';
+    err = why;
     ctx.fillStyle = '#121722'; ctx.fillRect(0, 0, c.width, c.height);
-    ctx.fillStyle = '#8b9ac0'; ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('摄像头不可用（需 HTTPS 或 localhost）', 40, c.height/2);
+    ctx.fillStyle = '#8b9ac0'; ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('摄像头不可用: ' + why, 30, c.height / 2 - 12);
+    ctx.font = '16px sans-serif';
+    ctx.fillText(location.origin.includes('localhost')
+      ? '请检查浏览器站点权限里的「相机」'
+      : '需 HTTPS 或 localhost 安全上下文', 30, c.height / 2 + 22);
   }
-  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+  return { blob: await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)), error: err || null };
 }
 
 async function takePhoto() {
-  if (!ws || ws.readyState !== 1) { toast('请先点「连接」'); return; }
   toast('正在拍照…');
-  const blob = await capture();
+  const shot = await capture();
+  if (shot.error) {
+    toast('摄像头不可用：' + shot.error + '（请在浏览器站点设置里允许「相机」）', 4200);
+    subtitle.textContent = '摄像头被拦住了：' + shot.error + '。请在浏览器的站点权限里允许相机，然后我再拍。';
+    return;
+  }
   const fd = new FormData();
   fd.append('question', '请用一句自然的口语描述画面里有什么');
-  fd.append('file', blob, 'phone.jpg');
+  fd.append('file', shot.blob, 'phone.jpg');
   const h = { 'Device-Id':'android-'+CLIENT_ID.slice(0,8), 'Client-Id':CLIENT_ID };
   if (TOKEN) h['Authorization'] = 'Bearer ' + TOKEN;
   try {
-    const r = await fetch('/xiaozhi/vision/explain', { method:'POST', headers:h, body:fd });
+    const r = await fetch(location.origin + '/xiaozhi/vision/explain',
+      { method:'POST', headers:h, body:fd });
     const j = await r.json();
     subtitle.textContent = j.response || j.text || '（没有返回内容）';
     setFace('surprised');

@@ -74,12 +74,35 @@ powershell -ExecutionPolicy Bypass -File .\scripts\connect-android.ps1
 
 ### 手机端页面能力（`/xiaozhi/companion`）
 
-- 全屏深色大表情（21 种 Xiaozhi 情绪）+ 逐句字幕
-- 按住「说话」上行 PCM16 16kHz；下行 24kHz PCM 实时播放
-- 相机一键拍照 → `/xiaozhi/vision/explain` 多模态问答
-- 通过 Reverse-MCP 暴露：`self.device.vibrate`、`self.camera.take_photo`、
-  `self.get_device_status`
-- 屏幕常亮（Wake Lock）、电量显示
+实测已验证（荣耀 `TEL-AN00a`，Android + 华为浏览器）：
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 打开即自动连接 | ✅ | 连上后左上角绿点「在线」、表情转 happy、背景转绿 |
+| WebSocket 稳定 | ✅ | 中继修掉 5s 超时继承后，20 秒 4 次采样全部 `online=true` |
+| 21 种表情 + 字幕 | ✅ | 全屏大表情、逐句字幕、说话时表情跳动 |
+| 屏幕常亮 | ✅ | Wake Lock 生效（`get_device_status` 返回 `wakeLock:true`） |
+| 反向 MCP：震动 | ✅ | `self.device.vibrate` → 手机真实震动 |
+| 反向 MCP：状态 | ✅ | `self.get_device_status` → `{"online":true,"wakeLock":true,"battery":"90% ⚡"}` |
+| 反向 MCP：拍照上传 | ✅ | 照片成功上传到 `/xiaozhi/vision/explain` 并存盘 |
+| 摄像头画面 | ⚠️ | 需**用户在手机上点一下「拍照」**；远程 MCP 调用会被浏览器以 `NotAllowedError` 拒绝 |
+| 语音对话 | ⏳ | 需用户按住「说话」（真实麦克风） |
+
+> **摄像头为什么必须手点**：浏览器要求相机访问具备**真实用户手势 + 站点级授权**。
+> 远程 MCP 直接调用没有手势，被拒是正确行为（不允许远端静默开镜）。
+> 用户点一次「拍照」并允许相机后，该站点会记住授权。
+
+### 反向 MCP 工具（手机端注册）
+
+- `self.device.vibrate` / `self.device.flashlight` / `self.camera.take_photo` / `self.get_device_status`
+
+### 已知坑（都已修）
+
+1. `getUserMedia` 在 `NotAllowedError` 时不要再上传一张"报错图"，应返回可操作提示。
+2. 视觉上传地址必须**同源**：网关解析出 `127.0.0.1` 而页面在 `localhost` 会触发 CORS → 表现为 `Failed to fetch`。
+3. `connect()` 必须幂等：`visibilitychange` 与 `setTimeout` 双触发会关闭刚建立的连接或并发建两条，造成重连风暴。
+4. 中继 socket 不可沿用 `create_connection(timeout=5)` 的超时，否则空闲 5 秒就掐断 WebSocket。
+
 
 ---
 

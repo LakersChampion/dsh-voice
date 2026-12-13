@@ -63,6 +63,11 @@ def handle(client: socket.socket, target_ip: str, target_port: int) -> None:
         print(f"relay: cannot reach {target_ip}:{target_port}: {exc}", flush=True)
         client.close()
         return
+    # The 5s timeout above is only for establishing the connection. Leaving it
+    # in place makes recv() raise after 5s of idle traffic, which kills every
+    # WebSocket on the first quiet window. Block indefinitely once connected.
+    upstream.settimeout(None)
+    client.settimeout(None)
     threading.Thread(target=pipe, args=(client, upstream), daemon=True).start()
     threading.Thread(target=pipe, args=(upstream, client), daemon=True).start()
 
