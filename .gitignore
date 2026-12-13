@@ -20,3 +20,4 @@ logs/
 console/backend/target/
 console/frontend/dist/
 /qianhai_intro_10s.mp4
+hardware/esp32s3-companion/build/
